@@ -1,6 +1,8 @@
 package com.koora.app
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.ComponentActivity
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -755,6 +758,24 @@ private fun MatchesScreen(
 }
 
 @Composable
+private fun SportScoreAttribution() {
+    val context = LocalContext.current
+    Text(
+        "بيانات كرة القدم بواسطة SportScore ↗",
+        color = Muted,
+        style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://sportscore.com/")))
+                }
+            }
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
 private fun ExploreScreen(
     data: FootballData,
     loading: Boolean,
@@ -801,6 +822,7 @@ private fun ExploreScreen(
         Header()
         Text("اكتشف كرة القدم", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Bright)
         Text("بحث مباشر في اللاعبين والأندية والمنتخبات والبطولات", color = Muted, style = MaterialTheme.typography.bodySmall)
+        SportScoreAttribution()
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = query,
@@ -1227,6 +1249,7 @@ private fun DetailScreen(
                 }
             }
         }
+        SportScoreAttribution()
         Spacer(Modifier.height(28.dp))
     }
 }
