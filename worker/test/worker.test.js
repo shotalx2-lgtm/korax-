@@ -258,7 +258,7 @@ test("fantasy uses documented SportScore league leaderboards and exposes their l
     assert.equal(body.meta.roundScoringAvailable, false);
     assert.ok(body.data.every(player => player.position === "FWD"));
     assert.ok(requested.some(url => url.pathname === "/api/v1/search/"));
-    assert.ok(requested.filter(url => url.pathname === "/api/v1/topscorers/").length === 12);
+    assert.ok(requested.filter(url => url.pathname === "/api/widget/topscorers/").length === 12);
     assert.ok(requested.some(url => url.searchParams.get("slug") === "jednm9whz0ryox8"));
     assert.ok(requested.some(url => url.searchParams.get("slug") === "saudi-pro-2026"));
   } finally {
@@ -273,4 +273,111 @@ test("SportScore has no confirmed transfer endpoint, so the API does not invent 
   const body = await response.json();
   assert.deepEqual(body.data, []);
   assert.equal(body.meta.available, false);
+});
+
+
+test("unified search normalizes players, clubs, national teams and competitions from grouped provider results", async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreCache = installCache();
+  let requestedUrl = "";
+  globalThis.fetch = async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({
+      data: {
+        players: [{
+          slug: "mohamed-salah", name: "Mohamed Salah", position: "Forward",
+          image_path: "https://images.example/salah.png",
+          team: { slug: "liverpool", name: "Liverpool", image_path: "https://images.example/liverpool.png" },
+        }],
+        teams: [{
+          slug: "liverpool", name: "Liverpool FC", image_path: "https://images.example/liverpool.png",
+          country: { name: "England" }, type: "club",
+        }],
+        national_teams: [{
+          slug: "egypt", name: "Egypt", is_national_team: true,
+          country: { name: "Egypt" }, image_path: "https://images.example/egypt.png",
+        }],
+        competitions: [{
+          slug: "premier-league", name: "Premier League",
+          country: { name: "England" }, image_path: "https://images.example/epl.png",
+        }],
+      },
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://korax.test/api/search?q=Mohamed%20Salah&per_page=50"), {});
+    assert.equal(response.status, 200);
+    assert.match(requestedUrl, /sportscore\.com\/api\/v1\/search\//);
+    const body = await response.json();
+    assert.equal(body.source, "sportscore");
+    assert.equal(body.meta.count, 4);
+    assert.deepEqual(new Set(body.data.map((item) => item.kind)),
+      new Set(["player", "team", "national_team", "competition"]));
+    const player = body.data.find((item) => item.kind === "player");
+    assert.equal(player.id, "mohamed-salah");
+    assert.equal(player.imageUrl, "https://images.example/salah.png");
+    assert.equal(player.team.name, "Liverpool");
+    const nationalTeam = body.data.find((item) => item.kind === "national_team");
+    assert.equal(nationalTeam.slug, "egypt");
+    assert.equal(nationalTeam.country, "Egypt");
+    const competition = body.data.find((item) => item.kind === "competition");
+    assert.equal(competition.id, "premier-league");
+    assert.equal(competition.imageUrl, "https://images.example/epl.png");
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreCache();
+  }
+});
+
+test("unified search requires at least two characters and avoids upstream calls", async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => { called = true; throw new Error("unexpected fetch"); };
+  try {
+    const response = await worker.fetch(new Request("https://korax.test/api/search?q=A"), {});
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body.data, []);
+    assert.equal(body.meta.requiresSearch, true);
+    assert.equal(called, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("competition top scorers route returns normalized goal and assist leader records", async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreCache = installCache();
+  let requestedUrl = "";
+  globalThis.fetch = async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({
+      data: [{
+        player: {
+          slug: "erling-haaland", name: "Erling Haaland",
+          image_path: "https://images.example/haaland.png", position: { name: "Attacker" },
+        },
+        team: { slug: "manchester-city", name: "Manchester City" },
+        statistics: [
+          { type: { name: "Goals" }, data: { value: 18 } },
+          { type: { name: "Appearances" }, data: { value: 20 } },
+        ],
+      }],
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://korax.test/api/competitions/premier-league/topscorers?stat=goals&per_page=20"), {});
+    assert.equal(response.status, 200);
+    assert.match(requestedUrl, /sportscore\.com\/api\/widget\/topscorers\//);
+    assert.match(requestedUrl, /stat=goals/);
+    const body = await response.json();
+    assert.equal(body.meta.stat, "goals");
+    assert.equal(body.data[0].name, "Erling Haaland");
+    assert.equal(body.data[0].value, 18);
+    assert.equal(body.data[0].team.name, "Manchester City");
+    assert.equal(body.data[0].imageUrl, "https://images.example/haaland.png");
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreCache();
+  }
 });
