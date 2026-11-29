@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "Checking KORAX API health..."
-          curl --fail --silent --show-error --retry 3 --retry-delay 2 "$KOORA_API_BASE_URL/" -o /tmp/korax-health.json
+          curl --fail --silent --show-error --retry 3 --retry-delay 2 "$KOORA_API_BASE_URL/health" -o /tmp/korax-health.json
           cat /tmp/korax-health.json
           node -e "const x=require('/tmp/korax-health.json'); if(x.ok !== true) process.exit(1)"
 
