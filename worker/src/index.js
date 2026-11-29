@@ -997,7 +997,7 @@ async function route(request, env) {
     source: "sportscore-competition-index",
   });
 
-  const scorer = path.match(/^\\/api\\/competitions\\/([A-Za-z0-9_-]+)\\/topscorers$/);
+  const scorer = path.match(/^\/api\/competitions\/([A-Za-z0-9_-]+)\/topscorers$/);
   if (scorer) {
     const stat = url.searchParams.get("stat") === "assists" ? "assists" : "goals";
     const slug = scorer[1] === "saudi-pro-league"
