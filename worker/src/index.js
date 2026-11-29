@@ -913,6 +913,82 @@ async function searchFootballEntities(query, limit, env) {
   return normalizeSearchPayload(payload).slice(0, limit);
 }
 
+function firstValue(...values) {
+  return values.find((value) => value !== undefined && value !== null && value !== "");
+}
+
+function numberOrText(value) {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value === "object") return String(firstValue(value.total, value.value, value.count, value.display) ?? "");
+  return String(value);
+}
+
+function findStandingsRows(value, depth = 0) {
+  if (depth > 7 || value === null || value === undefined) return [];
+  if (Array.isArray(value)) {
+    const isTable = value.length > 0 && value.some((row) =>
+      row && typeof row === "object" &&
+      (row.position !== undefined || row.rank !== undefined || row.points !== undefined ||
+        row.team || row.participant || row.played !== undefined || row.matches !== undefined)
+    );
+    if (isTable) return value;
+    for (const item of value) {
+      const nested = findStandingsRows(item, depth + 1);
+      if (nested.length) return nested;
+    }
+    return [];
+  }
+  if (typeof value !== "object") return [];
+  for (const key of ["standings", "table", "rows", "overall", "total", "groups", "stages", "data", "items", "results"]) {
+    if (value[key] !== undefined) {
+      const nested = findStandingsRows(value[key], depth + 1);
+      if (nested.length) return nested;
+    }
+  }
+  return [];
+}
+
+function normalizeStandingRow(row, index) {
+  const team = row?.participant || row?.team || row?.club || row?.competitor || row || {};
+  const statistics = row?.statistics || row?.stats || row?.overall || row?.details || {};
+  const read = (...keys) => {
+    for (const key of keys) {
+      const value = firstValue(row?.[key], statistics?.[key], row?.all?.[key]);
+      if (value !== undefined) return numberOrText(value);
+    }
+    return "";
+  };
+  const image = team?.image_path || team?.imageUrl || team?.logoUrl || team?.logo || team?.crest || "";
+  const name = nestedName(team) || row?.team_name || row?.participant_name || row?.name || "";
+  if (!name) return null;
+  return {
+    position: numberOrText(firstValue(row?.position, row?.rank, row?.pos, row?.order, index + 1)),
+    team: {
+      id: String(team?.slug || team?.id || row?.team_slug || row?.team_id || ""),
+      name,
+      imageUrl: typeof image === "string" && /^https:\/\//i.test(image) ? image : "",
+    },
+    played: read("played", "matches", "games", "all_played"),
+    won: read("won", "wins", "win"),
+    drawn: read("drawn", "draws", "draw"),
+    lost: read("lost", "losses", "loss"),
+    goalsFor: read("goals_for", "goalsFor", "scored", "goals_scored"),
+    goalsAgainst: read("goals_against", "goalsAgainst", "conceded", "goals_conceded"),
+    goalDifference: read("goal_difference", "goalDifference", "gd"),
+    points: read("points", "pts"),
+  };
+}
+
+function normalizeStandingsPayload(payload) {
+  const root = unwrap(payload);
+  const rows = findStandingsRows(root);
+  return {
+    table: rows.map(normalizeStandingRow).filter(Boolean),
+    groups: root?.groups || root?.standings || [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 function normalizeTopScorer(row, index, stat) {
   const player = row?.player && typeof row.player === "object" ? row.player : row;
   const team = row?.team || row?.club || player?.team || player?.club || {};
