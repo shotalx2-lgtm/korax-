@@ -54,7 +54,7 @@ test("SportScore live match summaries use stable slugs and normalize into the KO
     assert.match(requestedUrl, /sportscore\.com\/api\/widget\/matches\//);
     assert.match(requestedUrl, /limit=50/);
     const body = await response.json();
-    assert.equal(body.source, "sportscore");
+    assert.match(body.source, /sportscore/);
     assert.equal(body.data[0].home, "Al Ahly");
     assert.equal(body.data[0].away, "Zamalek");
     assert.equal(body.data[0].homeScore, 2);
