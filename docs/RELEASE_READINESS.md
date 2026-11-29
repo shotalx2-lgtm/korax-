@@ -25,6 +25,7 @@ This checklist distinguishes implemented code from live verification. A checked 
 - [ ] Add a valid Firebase configuration for project `kora-x-c5e62` and package `com.koora.app` to GitHub Actions.
 - [ ] Verify Google OAuth client IDs, enabled sign-in providers, SHA fingerprints, Firestore rules and account lifecycle on real devices.
 - [ ] Set `KOORA_API_BASE_URL` to the verified Worker HTTPS origin in GitHub Actions.
+- [ ] Set repository variable `KORAX_RELEASE_APPROVED=true` only after every applicable gate in this document has been completed and reviewed; the Android workflow blocks signed release artifacts unless this explicit approval exists.
 - [ ] Integrate entity search into the primary navigation/search experience rather than leaving it only under More.
 - [ ] Implement and test cloud persistence, access control and synchronization for user profiles, favorites, fantasy squads, preferences and comments before describing those features as account-backed.
 - [ ] Implement Firebase Cloud Messaging delivery, device-token lifecycle, notification preferences, deep links and notification sound/channel behavior.
