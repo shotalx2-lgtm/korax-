@@ -1,27 +1,37 @@
 # Provider integration
 
-KORAX uses two independent no-key source families behind its Cloudflare Worker.
+KORAX uses two independent data-source families behind a Cloudflare Worker. External provider requests are made by the Worker, not by the Android application.
 
 ## SportScore football data
 
-- Official docs: https://sportscore.com/developers/api/
+- Official developer page: https://sportscore.com/developers/
 - Public REST base: https://sportscore.com
-- No API key required for the public attribution tier.
-- Available documented routes include fixtures, live/recent matches, match detail, team schedule, standings, top scorers/assists, player profiles and search.
-- The provider documents approximately 10,000 requests per 24 hours per IP for anonymous public use; confirm current terms and fair-use limits before launch.
-- Required visible “Powered by SportScore” backlink attribution is added to the Android matches screen.
+- Officially documented widget endpoints include live/recent matches, match detail, team schedule, standings, top scorers/assists, player metadata, tournament brackets and live tracker.
+- The anonymous attribution tier is described by SportScore as approximately 10,000 requests per 24 hours per IP. Responses are cached at the provider edge for 60 seconds; confirm current fair-use and any commercial/SLA terms with SportScore before a large launch.
+- The free attribution tier requires a visible dofollow link mentioning SportScore to https://sportscore.com/. KORAX displays a clickable “Powered by SportScore” attribution on its football-data screen.
 
-The current provider documentation does not expose a complete league squad catalogue or a confirmed transfer feed. KORAX's fantasy endpoint therefore returns only players appearing in top-scorer/assist leaderboards; it must not be described as a full player market or live gameweek scoring. The transfer endpoint is explicitly marked unavailable.
+### Endpoints requiring explicit live contract verification
+
+The current KORAX Worker also calls `/api/v1/search/` for unified player/team/competition discovery and `/api/v1/fixtures/` for date-specific fixtures. These paths are not listed in the main endpoint table on the official developer page at the time of this review. They appear in an external OpenAPI reference, but that is not a substitute for confirmation from the provider or passing real live response tests.
+
+Do not mark unified search or date-specific fixtures as production-verified until:
+1. the endpoints return successful live responses from the deployed Worker;
+2. the expected entity/fixture fields and stable slugs are verified;
+3. a provider-owned reference or written confirmation establishes that the paths are supported for ongoing use.
+
+### Coverage limits
+
+The official endpoint list does not describe a complete league squad catalogue or a confirmed player-transfer feed. KORAX's fantasy catalogue is therefore assembled only from top-scorer and assist leaderboards. It is incomplete and does not provide official matchweek scoring. The transfer route reports unavailable rather than inventing transfer records.
 
 ## Publisher RSS news
 
-The Worker reads RSS feeds from بطولات, اليوم السابع, هسبورت, الجزيرة, سكاي نيوز عربية, BBC Sport, Sky Sports and The Guardian. No news API key is used. The Worker keeps short headlines/summaries, original article links, source labels, timestamps, and feed-provided image URLs when available.
+The Worker reads feeds from بطولات, اليوم السابع, هسبورت, الجزيرة, سكاي نيوز عربية, BBC Sport, Sky Sports and The Guardian. The Worker stores only cleaned feed headlines/summaries, source labels, original article links, timestamps and image URLs supplied by the feed.
 
-RSS refresh and article/image availability depend on each publisher. Check publisher terms, image licensing and commercial reuse permissions before public monetization. Never copy full article bodies.
+RSS uptime, freshness and image availability depend on each publisher. A publicly accessible feed or image is not proof of permission to redistribute it commercially. Review publisher terms and image licensing before public monetization. Do not copy full article bodies.
 
-## Operational notes
+## Operational requirements
 
-- The Android app contains no provider secret.
-- Edge caching reduces repeated upstream requests.
-- Keep a source-health check for each feed and each SportScore endpoint.
-- Do not claim all competitions, player profiles, images, lineups or statistics are available until verified against live responses.
+- Keep provider secrets and deploy credentials out of the Android APK and public source.
+- Edge caching reduces repeated requests, but does not increase SportScore's upstream allowance or prove capacity at million-user scale.
+- Monitor individual feed/endpoint failures and return explicit partial/unavailable states instead of fabricating data.
+- Do not claim every competition, profile, crest, lineup or statistic is available until verified against live responses and licensed for the intended use.
