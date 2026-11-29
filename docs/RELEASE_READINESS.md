@@ -9,8 +9,8 @@ This checklist distinguishes implemented code from live verification. A checked 
 - [x] Implement a Cloudflare Worker adapter for SportScore endpoints without embedding provider credentials in the APK.
 - [x] Implement publisher RSS aggregation for Arabic and English feeds, with feed-supplied image extraction, deduplication and source/article links.
 - [x] Add unit tests for response normalization, RSS parsing, unified search, standings and scorer payload handling.
-- [ ] Add the GitHub Actions secret `CLOUDFLARE_API_TOKEN` with Cloudflare Workers Scripts edit permission.
-- [ ] Set `CLOUDFLARE_ACCOUNT_ID` if the token can access more than one Cloudflare account.
+- [ ] Add the GitHub Actions secret `CLOUDFLARE_API_TOKEN` with only Account → Workers Scripts → Edit permission, scoped to the account hosting KORAX.
+- [ ] Add the GitHub Actions secret `CLOUDFLARE_ACCOUNT_ID` for that exact account; the deploy workflow requires it so the token does not need permission to enumerate all Cloudflare accounts.
 - [ ] Deploy the Worker to `https://korax-sports-proxy.shotalx2.workers.dev` and pass the production smoke-test workflow.
 - [ ] Verify live `/health`, `/api/news`, `/api/matches?date=`, `/api/matches?live=1`, `/api/search`, player/team details, competition standings, goals and assists.
 - [ ] Verify the actual response schemas, competition slugs, image URLs, feed freshness, partial-feed failure behavior and provider rate limits against real responses.
