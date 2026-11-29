@@ -318,7 +318,12 @@ private fun KoraxApp() {
                 "notifications" -> NotificationSettingsScreen()
                 else -> MoreScreen(
                     { tab = "news" },
-                    { tab = "favorites" },
+                    {
+                        context.startActivity(
+                            Intent(context, MainActivity::class.java)
+                                .putExtra(KORAX_EXTRA_OPEN_FAVORITES, true)
+                        )
+                    },
                     { tab = "notifications" },
                     {
                         context.startActivity(

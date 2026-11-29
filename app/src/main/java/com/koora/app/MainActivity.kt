@@ -102,13 +102,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 const val KORAX_EXTRA_OPEN_SEARCH = "com.koora.app.extra.OPEN_SEARCH"
+const val KORAX_EXTRA_OPEN_FAVORITES = "com.koora.app.extra.OPEN_FAVORITES"
 const val KORAX_EXTRA_SEARCH_QUERY = "com.koora.app.extra.SEARCH_QUERY"
 
 private val Ink = Color(0xFF090B10)
 private val Panel = Color(0xFF141923)
 private val Panel2 = Color(0xFF1C2430)
-private val Gold = Color(0xFFE5B85C)
-private val Green = Color(0xFF33C48D)
+private val Gold = Color(0xFFD5FF00)
+private val Green = Color(0xFFB8E600)
 private val Muted = Color(0xFF9AA5B5)
 private val Bright = Color(0xFFF4F6FA)
 
@@ -119,7 +120,8 @@ class MainActivity : ComponentActivity() {
         KoraxDataEngine.initialize(applicationContext)
         val initialQuery = intent.getStringExtra(KORAX_EXTRA_SEARCH_QUERY).orEmpty()
         val openSearch = intent.getBooleanExtra(KORAX_EXTRA_OPEN_SEARCH, false)
-        setContent { KooraTheme { KooraApp(applicationContext, initialQuery, openSearch) } }
+        val openFavorites = intent.getBooleanExtra(KORAX_EXTRA_OPEN_FAVORITES, false)
+        setContent { KooraTheme { KooraApp(applicationContext, initialQuery, openSearch, openFavorites) } }
     }
 }
 
@@ -589,7 +591,7 @@ private class LocalStore(context: Context) {
 }
 
 @Composable
-private fun KooraApp(context: Context, initialQuery: String, openSearch: Boolean) {
+private fun KooraApp(context: Context, initialQuery: String, openSearch: Boolean, openFavorites: Boolean) {
     val nav = rememberNavController()
     val store = remember { LocalStore(context) }
     val repository = remember { KooraRepository() }
@@ -602,7 +604,11 @@ private fun KooraApp(context: Context, initialQuery: String, openSearch: Boolean
     val showBottomBar = currentRoute in setOf("home", "matches", "explore", "favorites", "settings")
 
     LaunchedEffect(openSearch) {
-        if (openSearch) nav.navigate("explore") { launchSingleTop = true }
+        if (openSearch && !openFavorites) nav.navigate("explore") { launchSingleTop = true }
+    }
+
+    LaunchedEffect(openFavorites) {
+        if (openFavorites) nav.navigate("favorites") { launchSingleTop = true }
     }
 
     LaunchedEffect(Unit) {
