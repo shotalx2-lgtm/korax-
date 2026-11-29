@@ -91,6 +91,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -258,11 +259,28 @@ private class KooraRepository {
         }
     }
 
+    suspend fun search(query: String): List<FootballRecord> = withContext(Dispatchers.IO) {
+        if (!configured || query.trim().length < 2) return@withContext emptyList()
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        val payload = request("$baseUrl/api/search?q=$encoded&per_page=50")
+        val array = when (payload) {
+            is JSONArray -> payload
+            is JSONObject -> payload.optJSONArray("data") ?: JSONArray()
+            else -> JSONArray()
+        }
+        (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { json ->
+                val kind = json.optString("kind", json.optString("type", "team"))
+                parseRecord(json, kind)
+            }
+        }.distinctBy { it.favoriteKey }
+    }
+
     suspend fun detail(kind: String, id: String): FootballRecord? = withContext(Dispatchers.IO) {
         if (!configured) return@withContext null
         val path = when (kind) {
             "match" -> "matches"
-            "team" -> "teams"
+            "team", "national_team" -> "teams"
             "player" -> "players"
             "competition" -> "competitions"
             else -> return@withContext null
@@ -544,7 +562,7 @@ private fun KooraApp(context: Context) {
                 MatchesScreen(data, loading, favorites, ::toggleFavorite, nav)
             }
             composable("explore") {
-                ExploreScreen(data, loading, favorites, ::toggleFavorite, nav)
+                ExploreScreen(data, loading, repository, favorites, ::toggleFavorite, nav)
             }
             composable("favorites") {
                 FavoritesScreen(data, favorites, ::toggleFavorite, nav)
@@ -651,43 +669,83 @@ private fun MatchesScreen(
 private fun ExploreScreen(
     data: FootballData,
     loading: Boolean,
+    repository: KooraRepository,
     favorites: Set<String>,
     onFavorite: (FootballRecord) -> Unit,
     nav: NavHostController
 ) {
-    var category by remember { mutableStateOf("team") }
+    var category by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
-    val records = when (category) {
-        "player" -> data.players
-        "competition" -> data.competitions
-        else -> data.teams
-    }.filter { it.title.contains(query, ignoreCase = true) || it.subtitle.contains(query, ignoreCase = true) }
+    var results by remember { mutableStateOf<List<FootballRecord>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf("") }
+
+    LaunchedEffect(query) {
+        val term = query.trim()
+        if (term.length < 2) {
+            results = emptyList()
+            searching = false
+            searchError = ""
+        } else {
+            delay(350)
+            searching = true
+            searchError = ""
+            runCatching { repository.search(term) }
+                .onSuccess { results = it }
+                .onFailure { searchError = it.message ?: "تعذّر الاتصال بخدمة البحث" }
+            searching = false
+        }
+    }
+
+    val source = if (query.trim().length >= 2) results else data.competitions
+    val records = source.filter { record ->
+        when (category) {
+            "player" -> record.kind == "player"
+            "team" -> record.kind == "team"
+            "national_team" -> record.kind == "national_team"
+            "competition" -> record.kind == "competition"
+            else -> true
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Header()
         Text("اكتشف كرة القدم", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Bright)
+        Text("بحث مباشر في اللاعبين والأندية والمنتخبات والبطولات", color = Muted, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            placeholder = { Text("ابحث عن لاعب أو نادٍ أو بطولة") },
+            placeholder = { Text("اكتب اسم لاعب أو نادي أو منتخب أو دوري...") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             shape = RoundedCornerShape(16.dp)
         )
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("team" to "الأندية", "player" to "اللاعبون", "competition" to "البطولات").forEach { (value, label) ->
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "all" to "الكل", "player" to "اللاعبون", "team" to "الأندية",
+                "national_team" to "المنتخبات", "competition" to "الدوريات والبطولات"
+            ).forEach { (value, label) ->
                 FilterChip(selected = category == value, onClick = { category = value }, label = { Text(label) })
             }
         }
         Spacer(Modifier.height(12.dp))
         when {
-            loading -> LoadingBlock()
-            records.isEmpty() -> EmptyPanel(
-                if (data.configured) "لا توجد نتائج مطابقة" else "دليل البيانات غير متصل",
-                "سيظهر هنا المحتوى الحقيقي فقط، ويمكنك فتح صفحة كل عنصر وإضافته للمفضلة."
+            searching -> LoadingBlock()
+            searchError.isNotBlank() -> EmptyPanel("تعذّر البحث الآن", searchError)
+            !data.configured -> EmptyPanel("خدمة البيانات غير متصلة", "تحقق من عنوان KORAX API في إعداد البناء.")
+            query.trim().length >= 2 && records.isEmpty() -> EmptyPanel(
+                "لا توجد نتائج مطابقة",
+                "جرّب الاسم بالعربية أو الإنجليزية أو اكتب جزءًا أكبر من الاسم."
+            )
+            query.trim().length < 2 && records.isEmpty() -> EmptyPanel(
+                "ابدأ البحث الذكي",
+                "اكتب حرفين على الأقل للبحث مباشرة في قاعدة بيانات كرة القدم."
             )
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
                 items(records, key = { "${it.kind}:${it.id}" }) { record ->
@@ -713,6 +771,7 @@ private fun FavoritesScreen(
         "team" -> saved.filter { it.kind == "team" }
         "player" -> saved.filter { it.kind == "player" }
         "competition" -> saved.filter { it.kind == "competition" }
+        "national_team" -> saved.filter { it.kind == "national_team" }
         else -> saved
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
@@ -721,7 +780,7 @@ private fun FavoritesScreen(
         Text("اختياراتك محفوظة على هذا الجهاز، بدون حساب.", color = Muted)
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("all" to "الكل", "team" to "الأندية", "player" to "اللاعبون", "competition" to "البطولات").forEach { (value, label) ->
+            listOf("all" to "الكل", "team" to "الأندية", "national_team" to "المنتخبات", "player" to "اللاعبون", "competition" to "البطولات").forEach { (value, label) ->
                 FilterChip(selected = selectedKind == value, onClick = { selectedKind = value }, label = { Text(label) })
             }
         }
@@ -869,7 +928,8 @@ private fun DetailScreen(
                         Text(
                             when (item.kind) {
                                 "match" -> "مباراة"
-                                "team" -> "نادي / منتخب"
+                                "team" -> "نادي"
+                                "national_team" -> "منتخب"
                                 "player" -> "لاعب"
                                 else -> "بطولة"
                             },
@@ -912,8 +972,8 @@ private fun DetailScreen(
                         FilterChip(selected = selectedSection == "events", onClick = { selectedSection = "events" }, label = { Text("الأحداث") })
                         FilterChip(selected = selectedSection == "lineups", onClick = { selectedSection = "lineups" }, label = { Text("التشكيل") })
                     }
-                    if (item.kind == "team") {
-                        FilterChip(selected = selectedSection == "squad", onClick = { selectedSection = "squad" }, label = { Text("اللاعبون") })
+                    if (item.kind == "team" || item.kind == "national_team") {
+                        FilterChip(selected = selectedSection == "squad", onClick = { selectedSection = "squad" }, label = { Text(if (item.kind == "national_team") "القائمة" else "اللاعبون") })
                     }
                     FilterChip(selected = selectedSection == "stats", onClick = { selectedSection = "stats" }, label = { Text("الإحصائيات") })
                 }
@@ -958,7 +1018,7 @@ private fun DetailScreen(
                             }
                             Spacer(Modifier.height(10.dp))
                         }
-                        if (item.kind == "team" && item.relatedPlayers.isNotEmpty()) {
+                        if ((item.kind == "team" || item.kind == "national_team") && item.relatedPlayers.isNotEmpty()) {
                             SectionHeader("قائمة الفريق", "عرض في تبويب اللاعبين") { selectedSection = "squad" }
                             item.relatedPlayers.take(6).forEach { player -> LinkedPlayerRow(player, nav) }
                             Spacer(Modifier.height(10.dp))
