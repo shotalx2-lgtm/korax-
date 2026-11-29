@@ -201,6 +201,7 @@ private data class FootballRecord(
     val events: List<MatchEvent> = emptyList(),
     val lineups: List<LinkedPlayer> = emptyList(),
     val relatedPlayers: List<LinkedPlayer> = emptyList(),
+    val relatedMatches: List<FootballRecord> = emptyList(),
     val linkedTeamId: String = "",
     val linkedTeamName: String = "",
     val linkedTeamImage: String? = null,
@@ -498,6 +499,12 @@ private class KooraRepository {
             )
         }.take(44)
 
+        val fixtureArray = json.optJSONArray("fixtures") ?: json.optJSONArray("matches") ?: JSONArray()
+        val relatedMatches = (0 until fixtureArray.length()).mapNotNull { i ->
+            val fixture = fixtureArray.optJSONObject(i) ?: return@mapNotNull null
+            runCatching { parseRecord(fixture, "match") }.getOrNull()
+        }.filter { it.id.isNotBlank() }.take(20)
+
         val playerArray = json.optJSONArray("players") ?: JSONArray()
         val relatedPlayers = (0 until playerArray.length()).mapNotNull { i ->
             val item = playerArray.optJSONObject(i) ?: return@mapNotNull null
@@ -561,6 +568,7 @@ private class KooraRepository {
             events = events,
             lineups = lineups,
             relatedPlayers = relatedPlayers,
+            relatedMatches = relatedMatches,
             linkedTeamId = linkedTeamId,
             linkedTeamName = linkedTeamName,
             linkedTeamImage = linkedTeamImage,
@@ -1173,6 +1181,7 @@ private fun DetailScreen(
                     }
                     if (item.kind == "team" || item.kind == "national_team") {
                         FilterChip(selected = selectedSection == "squad", onClick = { selectedSection = "squad" }, label = { Text(if (item.kind == "national_team") "القائمة" else "اللاعبون") })
+                        FilterChip(selected = selectedSection == "team_matches", onClick = { selectedSection = "team_matches" }, label = { Text("المباريات") })
                     }
                     if (item.kind == "competition") {
                         FilterChip(selected = selectedSection == "standings", onClick = { selectedSection = "standings" }, label = { Text("الترتيب") })
@@ -1215,6 +1224,14 @@ private fun DetailScreen(
                     "squad" -> {
                         if (item.relatedPlayers.isEmpty()) EmptyPanel("قائمة اللاعبين غير متاحة", "ستظهر قائمة الفريق عندما تكون متوفرة في مصدر النادي.")
                         else item.relatedPlayers.forEach { player -> LinkedPlayerRow(player, nav) }
+                    }
+                    "team_matches" -> {
+                        if (item.relatedMatches.isEmpty()) EmptyPanel("المباريات غير متاحة", "سيظهر جدول مباريات النادي عندما يوفر مصدره مباريات سابقة أو قادمة.")
+                        else item.relatedMatches.forEach { match ->
+                            RecordRow(match, favorites.contains(match.favoriteKey), { onFavorite(match) }) {
+                                nav.navigate("detail/match/${match.id}")
+                            }
+                        }
                     }
                     "stats" -> {
                         if (item.statistics.isEmpty()) EmptyPanel("الإحصائيات غير متاحة", "ستظهر الأرقام مثل الاستحواذ والتسديدات والتمريرات عندما يوفرها مصدر البيانات.")
