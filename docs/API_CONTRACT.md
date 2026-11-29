@@ -18,6 +18,8 @@ SportScore public REST endpoints are used without an API key on the attribution 
 - `GET /api/matches/{slug}`
 - `GET /api/competitions`
 - `GET /api/competitions/{slug}` (standings)
+- `GET /api/competitions/{slug}/topscorers?stat=goals|assists`
+- `GET /api/search?q=name` (unified player, club, national-team and competition search)
 - `GET /api/teams?search=name`, `GET /api/teams/{slug}`
 - `GET /api/players?search=name`, `GET /api/players/{slug}`
 
