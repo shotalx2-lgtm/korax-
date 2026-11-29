@@ -971,6 +971,66 @@ private fun NotificationsScreen(nav: NavHostController) {
 }
 
 @Composable
+private fun LeagueStandingRow(row: LeagueStanding) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(row.rank, color = Gold, fontWeight = FontWeight.Bold, modifier = Modifier.width(26.dp))
+            if (row.teamImage != null) {
+                AsyncImage(model = row.teamImage, contentDescription = row.teamName, modifier = Modifier.size(30.dp).clip(CircleShape))
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(row.teamName, color = Bright, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("لعب ${row.played} • ف ${row.won} • ت ${row.drawn} • خ ${row.lost} • ${row.goals}", color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(row.points.ifBlank { "—" }, color = Gold, fontWeight = FontWeight.Black)
+                Text("نقطة", color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeagueLeaderRow(row: LeagueLeader, statLabel: String) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(row.rank, color = Gold, fontWeight = FontWeight.Bold, modifier = Modifier.width(25.dp))
+            if (row.imageUrl != null) {
+                AsyncImage(model = row.imageUrl, contentDescription = row.name, modifier = Modifier.size(42.dp).clip(CircleShape))
+            } else {
+                Surface(color = Panel2, shape = CircleShape) {
+                    Icon(Icons.Filled.SportsSoccer, contentDescription = null, tint = Gold, modifier = Modifier.padding(10.dp).size(22.dp))
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(row.name, color = Bright, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(row.teamName, row.position).filter { it.isNotBlank() }.joinToString(" • "), color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(row.value.ifBlank { "0" }, color = Gold, fontWeight = FontWeight.Black)
+                Text(statLabel, color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
 private fun DetailScreen(
     initial: FootballRecord?,
     kind: String,
@@ -984,6 +1044,8 @@ private fun DetailScreen(
     var record by remember(initial, kind, id) { mutableStateOf(initial) }
     var loading by remember { mutableStateOf(initial == null) }
     var selectedSection by remember(kind, id) { mutableStateOf("overview") }
+    var competitionInsights by remember(kind, id) { mutableStateOf(CompetitionInsights()) }
+    var competitionLoading by remember(kind, id) { mutableStateOf(kind == "competition") }
     LaunchedEffect(kind, id) {
         val previous = record
         val detailedRecord = repository.detail(kind, id)
@@ -998,6 +1060,11 @@ private fun DetailScreen(
             )
         }
         loading = false
+        if (kind == "competition") {
+            competitionLoading = true
+            competitionInsights = repository.competitionInsights(id)
+            competitionLoading = false
+        }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
@@ -1074,10 +1141,36 @@ private fun DetailScreen(
                     if (item.kind == "team" || item.kind == "national_team") {
                         FilterChip(selected = selectedSection == "squad", onClick = { selectedSection = "squad" }, label = { Text(if (item.kind == "national_team") "القائمة" else "اللاعبون") })
                     }
+                    if (item.kind == "competition") {
+                        FilterChip(selected = selectedSection == "standings", onClick = { selectedSection = "standings" }, label = { Text("الترتيب") })
+                        FilterChip(selected = selectedSection == "scorers", onClick = { selectedSection = "scorers" }, label = { Text("الهدافون") })
+                        FilterChip(selected = selectedSection == "assists", onClick = { selectedSection = "assists" }, label = { Text("صنّاع الأهداف") })
+                    }
                     FilterChip(selected = selectedSection == "stats", onClick = { selectedSection = "stats" }, label = { Text("الإحصائيات") })
                 }
                 Spacer(Modifier.height(12.dp))
                 when (selectedSection) {
+                    "standings" -> {
+                        when {
+                            competitionLoading -> LoadingBlock()
+                            competitionInsights.standings.isEmpty() -> EmptyPanel("الترتيب غير متاح حاليًا", "لم يرجع مصدر البيانات جدول ترتيب قابلًا للعرض لهذه البطولة.")
+                            else -> competitionInsights.standings.forEach { LeagueStandingRow(it) }
+                        }
+                    }
+                    "scorers" -> {
+                        when {
+                            competitionLoading -> LoadingBlock()
+                            competitionInsights.scorers.isEmpty() -> EmptyPanel("قائمة الهدافين غير متاحة", "ستظهر أسماء الهدافين عندما يوفر المصدر إحصائيات البطولة.")
+                            else -> competitionInsights.scorers.forEach { LeagueLeaderRow(it, "هدف") }
+                        }
+                    }
+                    "assists" -> {
+                        when {
+                            competitionLoading -> LoadingBlock()
+                            competitionInsights.assists.isEmpty() -> EmptyPanel("صنّاع الأهداف غير متاحين", "ستظهر القائمة عندما يوفر المصدر إحصائيات التمريرات الحاسمة.")
+                            else -> competitionInsights.assists.forEach { LeagueLeaderRow(it, "تمريرة حاسمة") }
+                        }
+                    }
                     "events" -> {
                         if (item.events.isEmpty()) EmptyPanel("لا توجد أحداث متاحة", "ستظهر الأهداف والبطاقات والتبديلات عندما يرسلها مصدر المباراة.")
                         else item.events.forEach { event -> MatchEventRow(event, nav) }
