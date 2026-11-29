@@ -230,17 +230,18 @@ function firstScore(...values) {
 
 function normalizeTeam(team) {
   return {
-    id: String(team?.id ?? ""),
+    id: String(team?.slug || team?.id || ""),
+    slug: String(team?.slug || ""),
     name: team?.name || "اسم غير متاح",
-    imageUrl: team?.image_path || "",
-    logoUrl: team?.image_path || "",
+    imageUrl: team?.image_path || team?.imageUrl || team?.logo || "",
+    logoUrl: team?.image_path || team?.imageUrl || team?.logo || "",
     country: nestedName(team?.country),
     stadium: nestedName(team?.venue),
     founded: team?.founded ?? null,
     players: Array.isArray(team?.players) ? team.players.map((entry) => {
       const player = entry?.player || entry || {};
       return {
-        id: String(player?.id ?? entry?.player_id ?? ""),
+        id: String(player?.slug || player?.id || entry?.player_id || ""),
         name: player?.name || entry?.player_name || "",
         imageUrl: player?.image_path || "",
         position: nestedName(player?.position) || nestedName(entry?.position),
@@ -257,9 +258,10 @@ function normalizePlayer(player) {
     ? player.teams.find((item) => item?.active) || player.teams[0]
     : null;
   return {
-    id: String(player?.id ?? ""),
+    id: String(player?.slug || player?.id || ""),
+    slug: String(player?.slug || ""),
     name: player?.name || "اسم غير متاح",
-    imageUrl: player?.image_path || "",
+    imageUrl: player?.image_path || player?.imageUrl || "",
     position: nestedName(player?.position) || nestedName(player?.detailed_position),
     nationality: nestedName(player?.nationality) || nestedName(player?.country),
     date_of_birth: player?.date_of_birth || "",
@@ -293,10 +295,11 @@ function normalizeTransfer(item) {
 
 function normalizeLeague(league) {
   return {
-    id: String(league?.id ?? ""),
+    id: String(league?.slug || league?.id || ""),
+    slug: String(league?.slug || ""),
     name: league?.name || "اسم غير متاح",
-    imageUrl: league?.image_path || "",
-    logoUrl: league?.image_path || "",
+    imageUrl: league?.image_path || league?.imageUrl || league?.logo || "",
+    logoUrl: league?.image_path || league?.imageUrl || league?.logo || "",
     country: nestedName(league?.country),
     type: league?.type || "",
     currentSeason: league?.currentseason || league?.currentSeason || null,
