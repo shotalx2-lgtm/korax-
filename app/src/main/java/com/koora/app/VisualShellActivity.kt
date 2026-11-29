@@ -2,6 +2,16 @@ package com.koora.app
 
 import android.app.DatePickerDialog
 import android.content.Context
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -86,6 +96,43 @@ class VisualShellActivity : ComponentActivity() {
                 )) { KoraxSplash() }
             }
         }
+
+        // Poll the real live-score endpoint only while the activity is visible.
+        // The first response seeds a baseline; later positive score changes alert.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val alertManager = MatchAlertManager(applicationContext)
+                while (isActive) {
+                    val liveMatches = try {
+                        loadMatches(live = true, selectedDate = todayIso())
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (liveMatches != null) {
+                        val snapshots = liveMatches.mapNotNull { match ->
+                            if (match.id.isBlank() || match.homeScore == null || match.awayScore == null) {
+                                null
+                            } else {
+                                MatchScoreSnapshot(
+                                    id = match.id,
+                                    homeTeam = match.home,
+                                    awayTeam = match.away,
+                                    homeScore = match.homeScore,
+                                    awayScore = match.awayScore,
+                                    status = match.status
+                                )
+                            }
+                        }
+                        alertManager.process(snapshots).forEach { alert ->
+                            alertManager.post(applicationContext, alert)
+                        }
+                    }
+                    delay(20_000L)
+                }
+            }
+        }
     }
 }
 
@@ -113,7 +160,19 @@ private fun KoraxSplash() {
 
 private data class NewsItem(val id: String, val title: String, val summary: String, val url: String, val source: String, val date: String, val image: String?, val category: String = "football")
 private data class TransferItem(val id: String, val player: String, val playerImage: String, val from: String, val fromLogo: String, val to: String, val toLogo: String, val type: String, val date: String, val amount: String, val completed: Boolean, val league: String)
-private data class MatchItem(val id: String, val home: String, val away: String, val homeLogo: String, val awayLogo: String, val score: String, val status: String, val kickoff: String, val league: String)
+private data class MatchItem(
+    val id: String,
+    val home: String,
+    val away: String,
+    val homeLogo: String,
+    val awayLogo: String,
+    val score: String,
+    val status: String,
+    val kickoff: String,
+    val league: String,
+    val homeScore: Int? = null,
+    val awayScore: Int? = null
+)
 
 private fun apiBase() = BuildConfig.KOORA_API_BASE_URL.trim().trimEnd('/')
 private suspend fun apiJson(path: String): JSONObject = withContext(Dispatchers.IO) {
@@ -164,12 +223,15 @@ private suspend fun loadMatches(live: Boolean, selectedDate: String): List<Match
         val away = a?.optString("name").orEmpty().ifBlank { x.optString("away") }
         if (home.isBlank() || away.isBlank()) return@mapNotNull null
         val hs = x.opt("homeScore"); val ascore = x.opt("awayScore")
-        val score = if (hs != null && ascore != null && hs != JSONObject.NULL && ascore != JSONObject.NULL) "$hs - $ascore" else "VS"
+        val homeGoals = hs?.takeUnless { it == JSONObject.NULL }?.toString()?.toIntOrNull()
+        val awayGoals = ascore?.takeUnless { it == JSONObject.NULL }?.toString()?.toIntOrNull()
+        val score = if (homeGoals != null && awayGoals != null) "$homeGoals - $awayGoals" else "VS"
         MatchItem(x.optString("id", i.toString()), home, away,
             h?.https("crest").orEmpty().ifBlank { h?.https("logoUrl").orEmpty() },
             a?.https("crest").orEmpty().ifBlank { a?.https("logoUrl").orEmpty() },
             score, x.optString("status", "غير متاحة"), x.optString("startTime"),
-            x.optJSONObject("competition")?.optString("name").orEmpty().ifBlank { x.optString("competitionName") })
+            x.optJSONObject("competition")?.optString("name").orEmpty().ifBlank { x.optString("competitionName") },
+            homeGoals, awayGoals)
     }
 }
 
@@ -253,7 +315,7 @@ private fun KoraxApp() {
                 "matches" -> MatchesScreen(initialLive = matchLiveRequested, selectedDate = matchDate)
                 "fantasy" -> FantasyScreen()
                 "favorites" -> StateCard("المفضلة", "تابع أنديتك ولاعبيك لإضافتهم هنا. مزامنة المفضلة بين الأجهزة تحتاج حسابًا سحابيًا.", "♡")
-                "notifications" -> StateCard("الإشعارات", "ستظهر هنا تنبيهات المباريات والأخبار والفانتازي بعد تفعيل خدمة الإشعارات.", "♧")
+                "notifications" -> NotificationSettingsScreen()
                 else -> MoreScreen(
                     { tab = "news" },
                     { tab = "favorites" },
@@ -639,6 +701,160 @@ private fun MatchesScreen(initialLive: Boolean, selectedDate: String) {
     }
 }
 
+
+@Composable
+private fun NotificationSettingsScreen() {
+    val context = LocalContext.current
+    val manager = remember(context) { MatchAlertManager(context) }
+    var goalAlerts by remember { mutableStateOf(manager.goalAlertsEnabled()) }
+    var soundEnabled by remember { mutableStateOf(manager.soundEnabled()) }
+    var vibrationEnabled by remember { mutableStateOf(manager.vibrationEnabled()) }
+    var permissionGranted by remember { mutableStateOf(manager.canPostNotifications(context)) }
+    var history by remember { mutableStateOf(manager.recentAlerts()) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        permissionGranted = manager.canPostNotifications(context)
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionGranted = manager.canPostNotifications(context)
+                history = manager.recentAlerts()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        KoraxHeader("الإشعارات", "تنبيهات تغيّر نتائج المباريات المباشرة")
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = KCard),
+                border = BorderStroke(1.dp, KBorder),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("تنبيهات الأهداف", color = KText, fontWeight = FontWeight.Bold)
+                    Text(
+                        "يراقب KORAX نتيجة المباريات المباشرة ويُرسل تنبيهًا عند رصد زيادة في النتيجة.",
+                        color = KMuted, fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    NotificationSwitchRow(
+                        "تفعيل تنبيهات الأهداف",
+                        "إشعار عند تغيّر نتيجة مباراة مباشرة",
+                        goalAlerts
+                    ) {
+                        goalAlerts = it
+                        manager.setGoalAlertsEnabled(it)
+                    }
+                    HorizontalDivider(color = KBorder)
+                    NotificationSwitchRow(
+                        "الصوت",
+                        "استخدم صوت إشعار النظام",
+                        soundEnabled
+                    ) {
+                        soundEnabled = it
+                        manager.setSoundEnabled(it)
+                    }
+                    HorizontalDivider(color = KBorder)
+                    NotificationSwitchRow(
+                        "الاهتزاز",
+                        "اهتزاز الهاتف مع التنبيه",
+                        vibrationEnabled
+                    ) {
+                        vibrationEnabled = it
+                        manager.setVibrationEnabled(it)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (permissionGranted) "إذن إشعارات التطبيق مفعّل."
+                        else "إذن إشعارات Android غير مفعّل؛ لن تظهر التنبيهات قبل السماح بها.",
+                        color = if (permissionGranted) KLime else Color(0xFFFFB86B),
+                        fontSize = 11.sp
+                    )
+                    if (!permissionGranted) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                if (manager.requiresRuntimePermission(context)) {
+                                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    context.startActivity(
+                                        Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    )
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = KLime, contentColor = Color.Black)
+                        ) {
+                            Text("تفعيل إشعارات التطبيق", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("آخر التنبيهات", color = KText, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    manager.clearHistory()
+                    history = emptyList()
+                }) { Text("مسح السجل", color = KMuted, fontSize = 11.sp) }
+            }
+            if (history.isEmpty()) {
+                StateCard("لا توجد تنبيهات بعد", "ستظهر هنا تنبيهات الأهداف التي يرصدها التطبيق أثناء تشغيله.", "🔔")
+            } else {
+                history.forEach { alert ->
+                    Card(
+                        Modifier.fillMaxWidth().padding(bottom = 7.dp),
+                        colors = CardDefaults.cardColors(containerColor = KCard),
+                        border = BorderStroke(1.dp, KBorder),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(alert.title, color = KLime, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(alert.message, color = KText, fontSize = 11.sp)
+                            Text(
+                                SimpleDateFormat("dd/MM • HH:mm", Locale("ar")).format(Date(alert.createdAt)),
+                                color = KMuted, fontSize = 9.sp
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "مهم: التنبيهات الحالية تعمل أثناء فتح KORAX فقط. لا توجد خدمة Push تعمل بعد إغلاق التطبيق في هذه المرحلة.",
+                color = KMuted, fontSize = 10.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotificationSwitchRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = KText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = KMuted, fontSize = 10.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
 
 @Composable
 private fun AccountCard() {
