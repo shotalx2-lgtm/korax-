@@ -67,6 +67,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +101,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+const val KORAX_EXTRA_OPEN_SEARCH = "com.koora.app.extra.OPEN_SEARCH"
+const val KORAX_EXTRA_SEARCH_QUERY = "com.koora.app.extra.SEARCH_QUERY"
+
 private val Ink = Color(0xFF090B10)
 private val Panel = Color(0xFF141923)
 private val Panel2 = Color(0xFF1C2430)
@@ -112,7 +116,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        setContent { KooraTheme { KooraApp(applicationContext) } }
+        KoraxDataEngine.initialize(applicationContext)
+        val initialQuery = intent.getStringExtra(KORAX_EXTRA_SEARCH_QUERY).orEmpty()
+        val openSearch = intent.getBooleanExtra(KORAX_EXTRA_OPEN_SEARCH, false)
+        setContent { KooraTheme { KooraApp(applicationContext, initialQuery, openSearch) } }
     }
 }
 
@@ -400,21 +407,7 @@ private class KooraRepository {
         }
     }
 
-    private fun request(url: String): Any? {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8_000
-            readTimeout = 10_000
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            if (connection.responseCode !in 200..299) error("Backend returned ${connection.responseCode}")
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            return if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body)
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun request(url: String): Any? = KoraxDataEngine.request(url)
 
     private fun parseRecord(json: JSONObject, kind: String): FootballRecord {
         fun nestedName(key: String): String {
@@ -596,7 +589,7 @@ private class LocalStore(context: Context) {
 }
 
 @Composable
-private fun KooraApp(context: Context) {
+private fun KooraApp(context: Context, initialQuery: String, openSearch: Boolean) {
     val nav = rememberNavController()
     val store = remember { LocalStore(context) }
     val repository = remember { KooraRepository() }
@@ -607,6 +600,10 @@ private fun KooraApp(context: Context) {
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "home"
     val showBottomBar = currentRoute in setOf("home", "matches", "explore", "favorites", "settings")
+
+    LaunchedEffect(openSearch) {
+        if (openSearch) nav.navigate("explore") { launchSingleTop = true }
+    }
 
     LaunchedEffect(Unit) {
         loading = true
@@ -676,7 +673,7 @@ private fun KooraApp(context: Context) {
                 MatchesScreen(data, loading, favorites, ::toggleFavorite, nav)
             }
             composable("explore") {
-                ExploreScreen(data, loading, repository, favorites, ::toggleFavorite, nav)
+                ExploreScreen(data, loading, repository, favorites, ::toggleFavorite, nav, initialQuery)
             }
             composable("favorites") {
                 FavoritesScreen(data, favorites, ::toggleFavorite, nav)
@@ -804,13 +801,15 @@ private fun ExploreScreen(
     repository: KooraRepository,
     favorites: Set<String>,
     onFavorite: (FootballRecord) -> Unit,
-    nav: NavHostController
+    nav: NavHostController,
+    initialQuery: String
 ) {
     var category by remember { mutableStateOf("all") }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf(initialQuery) }
     var results by remember { mutableStateOf<List<FootballRecord>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf("") }
+    var recentSearches by remember { mutableStateOf(KoraxDataEngine.recentSearches()) }
 
     LaunchedEffect(query) {
         val term = query.trim()
@@ -823,7 +822,11 @@ private fun ExploreScreen(
             searching = true
             searchError = ""
             runCatching { repository.search(term) }
-                .onSuccess { results = it }
+                .onSuccess {
+                    results = it
+                    KoraxDataEngine.rememberSearch(term)
+                    recentSearches = KoraxDataEngine.recentSearches()
+                }
                 .onFailure { searchError = it.message ?: "تعذّر الاتصال بخدمة البحث" }
             searching = false
         }
@@ -868,6 +871,18 @@ private fun ExploreScreen(
             }
         }
         Spacer(Modifier.height(12.dp))
+        if (query.trim().length < 2 && recentSearches.isNotEmpty()) {
+            Text("عمليات البحث الأخيرة", color = Muted, style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                recentSearches.forEach { previous ->
+                    FilterChip(selected = false, onClick = { query = previous }, label = { Text(previous, maxLines = 1) })
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         when {
             searching -> LoadingBlock()
             searchError.isNotBlank() -> EmptyPanel("تعذّر البحث الآن", searchError)
@@ -883,6 +898,7 @@ private fun ExploreScreen(
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
                 items(records, key = { "${it.kind}:${it.id}" }) { record ->
                     RecordRow(record, favorites.contains(record.favoriteKey), { onFavorite(record) }) {
+                        KoraxDataEngine.rememberVisit(record.favoriteKey, record.title, record.kind)
                         nav.navigate("detail/${record.kind}/${record.id}")
                     }
                 }

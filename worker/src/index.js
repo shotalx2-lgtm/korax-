@@ -306,22 +306,85 @@ function normalizeLeague(league) {
   };
 }
 
+function shouldRetryProviderStatus(status) {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+function normalizeFootballQuery(value) {
+  return String(value || "").normalize("NFKC").toLocaleLowerCase("ar")
+    .replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/ـ/g, "").replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
+}
+
+function mergeFootballSearchResults(primary, fallback, limit = 50) {
+  const unique = new Map();
+  for (const item of [...(Array.isArray(primary) ? primary : []), ...(Array.isArray(fallback) ? fallback : [])]) {
+    const kind = String(item?.kind || item?.type || "");
+    const id = String(item?.id || item?.slug || "");
+    if (!kind || !id) continue;
+    const key = kind + ":" + id;
+    if (!unique.has(key)) unique.set(key, item);
+  }
+  return Array.from(unique.values()).slice(0, Math.max(1, Math.min(100, Number(limit) || 50)));
+}
+
 async function providerRequest(path, params = {}) {
   const url = new URL(path, SPORTSCORE);
   for (const [key, value] of Object.entries(params || {})) {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   }
-  const response = await fetch(url, {
-    headers: { accept: "application/json", "user-agent": "KORAX/1.0 (football app)" },
-    redirect: "follow",
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!response.ok) {
-    const error = new Error("SportScore returned HTTP " + response.status);
-    error.status = response.status === 429 ? 503 : response.status;
-    throw error;
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        headers: { accept: "application/json", "user-agent": "KORAX/1.1 (football app)" },
+        redirect: "follow",
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) {
+        const error = new Error("SportScore returned HTTP " + response.status);
+        error.status = response.status === 429 ? 503 : response.status;
+        lastError = error;
+        if (!shouldRetryProviderStatus(response.status) || attempt === 2) throw error;
+      } else {
+        return await response.json();
+      }
+    } catch (error) {
+      lastError = error;
+      if ((error?.status && !shouldRetryProviderStatus(error.status)) || attempt === 2) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
   }
-  return response.json();
+  throw lastError || new Error("SportScore provider request failed");
+}
+
+const PROVIDER_CIRCUIT_KEY = new Request("https://korax-cache.invalid/internal/provider-circuit");
+
+async function readProviderCircuit(cache) {
+  try {
+    const response = await cache.match(PROVIDER_CIRCUIT_KEY);
+    return response ? await response.json() : { failures: 0, openUntil: 0 };
+  } catch {
+    return { failures: 0, openUntil: 0 };
+  }
+}
+
+function providerStaleKey(url) {
+  const staleUrl = new URL(url.toString());
+  staleUrl.searchParams.set("__korax_stale", "1");
+  return new Request(staleUrl.toString(), { method: "GET" });
+}
+
+function markProviderStale(payload, cachedAt) {
+  const marker = {
+    stale: true,
+    cachedAt: cachedAt || null,
+    reason: "upstream_unavailable_using_last_known_good",
+  };
+  if (Array.isArray(payload)) return { data: payload, __korax: marker };
+  if (payload && typeof payload === "object") return { ...payload, __korax: marker };
+  return { data: payload, __korax: marker };
 }
 
 async function cachedProviderRequest(path, params, env, ttlSeconds) {
@@ -329,15 +392,64 @@ async function cachedProviderRequest(path, params, env, ttlSeconds) {
   for (const [key, value] of Object.entries(params || {})) {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   }
+
   const cache = caches.default;
   const cacheKey = new Request(url.toString(), { method: "GET" });
-  const cached = await cache.match(cacheKey);
+  const staleKey = providerStaleKey(url);
+  const [cached, staleResponse, circuit] = await Promise.all([
+    cache.match(cacheKey),
+    cache.match(staleKey),
+    readProviderCircuit(cache),
+  ]);
   if (cached) return cached.json();
-  const payload = await providerRequest(path, params);
-  await cache.put(cacheKey, new Response(JSON.stringify(payload), {
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=" + ttlSeconds },
-  }));
-  return payload;
+
+  let stalePayload = null;
+  let staleAt = null;
+  if (staleResponse) {
+    staleAt = staleResponse.headers.get("x-korax-cached-at");
+    try { stalePayload = await staleResponse.json(); } catch { stalePayload = null; }
+  }
+
+  if (Number(circuit.openUntil || 0) > Date.now()) {
+    if (stalePayload !== null) return markProviderStale(stalePayload, staleAt);
+    const error = new Error("SportScore circuit breaker is open");
+    error.status = 503;
+    throw error;
+  }
+
+  try {
+    const payload = await providerRequest(path, params);
+    const body = JSON.stringify(payload);
+    const cachedAt = new Date().toISOString();
+    await Promise.all([
+      cache.put(cacheKey, new Response(body, {
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=" + Math.max(1, ttlSeconds),
+        },
+      })),
+      cache.put(staleKey, new Response(body, {
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=604800",
+          "x-korax-cached-at": cachedAt,
+        },
+      })),
+      cache.delete(PROVIDER_CIRCUIT_KEY),
+    ]);
+    return payload;
+  } catch (error) {
+    const failures = Math.max(0, Number(circuit.failures || 0)) + 1;
+    const openUntil = failures >= 2 ? Date.now() + 45_000 : 0;
+    await cache.put(PROVIDER_CIRCUIT_KEY, new Response(JSON.stringify({
+      failures, openUntil, lastFailureAt: new Date().toISOString(),
+      lastStatus: Number(error?.status || 0),
+    }), {
+      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" },
+    }));
+    if (stalePayload !== null) return markProviderStale(stalePayload, staleAt);
+    throw error;
+  }
 }
 
 function getList(payload) {
@@ -592,14 +704,51 @@ async function loadPublisherNews() {
 
 async function getCachedArabicNews() {
   const cache = caches.default;
-  const cacheKey = new Request("https://korax-cache.invalid/api/news?version=multi-publisher-rss-4");
+  const cacheKey = new Request("https://korax-cache.invalid/api/news?version=multi-publisher-rss-5");
+  const staleKey = new Request("https://korax-cache.invalid/api/news?version=multi-publisher-rss-5&stale=1");
   const cached = await cache.match(cacheKey);
   if (cached) return cached.json();
-  const payload = await loadPublisherNews();
-  await cache.put(cacheKey, new Response(JSON.stringify(payload), {
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" },
-  }));
-  return payload;
+
+  const staleResponse = await cache.match(staleKey);
+  let stalePayload = null;
+  let staleAt = null;
+  if (staleResponse) {
+    staleAt = staleResponse.headers.get("x-korax-cached-at");
+    try { stalePayload = await staleResponse.json(); } catch { stalePayload = null; }
+  }
+
+  try {
+    const payload = await loadPublisherNews();
+    if (Array.isArray(payload.data) && payload.data.length > 0) {
+      const cachedAt = new Date().toISOString();
+      await Promise.all([
+        cache.put(cacheKey, new Response(JSON.stringify(payload), {
+          headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" },
+        })),
+        cache.put(staleKey, new Response(JSON.stringify(payload), {
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "public, max-age=259200",
+            "x-korax-cached-at": cachedAt,
+          },
+        })),
+      ]);
+      return payload;
+    }
+    if (stalePayload && Array.isArray(stalePayload.data) && stalePayload.data.length) {
+      return {
+        ...stalePayload, stale: true, staleSince: staleAt,
+        refreshWarning: "No publisher feed returned fresh articles; showing the last successful news snapshot.",
+        latestFeedErrors: payload.feedErrors || [],
+      };
+    }
+    return payload;
+  } catch (error) {
+    if (stalePayload && Array.isArray(stalePayload.data) && stalePayload.data.length) {
+      return { ...stalePayload, stale: true, staleSince: staleAt, refreshWarning: String(error?.message || error) };
+    }
+    throw error;
+  }
 }
 
 const FANTASY_LEAGUE_TARGETS = [
@@ -1027,15 +1176,73 @@ async function route(request, env) {
     providerStatus: "not_checked", apiKeyRequired: false, newsProvider: "publisher-rss",
   });
 
+  if (path === "/api/engine/status") {
+    const circuit = await readProviderCircuit(caches.default);
+    const newsCache = await caches.default.match(
+      new Request("https://korax-cache.invalid/api/news?version=multi-publisher-rss-5")
+    );
+    let newsHealth = null;
+    if (newsCache) {
+      try {
+        const snapshot = await newsCache.json();
+        newsHealth = {
+          feedsAvailable: snapshot.feedsAvailable ?? null,
+          feedsTotal: snapshot.feedsTotal ?? NEWS_FEEDS.length,
+          updatedAt: snapshot.updatedAt || null,
+          stale: Boolean(snapshot.stale),
+        };
+      } catch { newsHealth = null; }
+    }
+    return json({
+      data: {
+        name: "KORAX DATA ENGINE", version: "1.0",
+        provider: {
+          name: "SportScore",
+          state: Number(circuit.openUntil || 0) > Date.now() ? "circuit-open" :
+            Number(circuit.failures || 0) > 0 ? "recovering-or-unverified" : "not-recently-checked",
+          failures: Number(circuit.failures || 0),
+          retryPolicy: "up to 3 attempts with bounded backoff",
+          circuitOpenUntil: Number(circuit.openUntil || 0) || null,
+          staleFallback: true,
+        },
+        news: {
+          provider: "multi-publisher-rss",
+          configuredFeeds: NEWS_FEEDS.length,
+          configuredFallbackFeeds: NEWS_FEEDS.filter((feed) => Boolean(feed.fallbackUrl)).length,
+          health: newsHealth,
+        },
+        capabilities: [
+          "shared football entity search", "normalized teams, players and competitions",
+          "retry with timeout", "provider circuit breaker", "last-known-good edge cache",
+          "multi-publisher news aggregation", "duplicate-news filtering", "Arabic/English news filters",
+        ],
+        limitations: [
+          "football entity data currently uses the configured SportScore provider",
+          "news images depend on publisher-supplied RSS images and their reuse terms",
+          "stale data is labeled and is not guaranteed to be current",
+        ],
+      },
+      source: "korax-data-engine",
+    });
+  }
+
   if (path === "/api/news") {
     const payload = await getCachedArabicNews();
     const requested = Math.min(100, Math.max(1, Number(url.searchParams.get("per_page") || 40)));
     const language = url.searchParams.get("language");
     const category = url.searchParams.get("category");
+    const search = normalizeFootballQuery(url.searchParams.get("search") || "");
     let data = payload.data;
     if (language === "ar" || language === "en") data = data.filter((item) => item.language === language);
     if (category) data = data.filter((item) => item.category === category);
-    return json({ ...payload, data: data.slice(0, requested), source: "publisher-rss" });
+    if (search) data = data.filter((item) =>
+      normalizeFootballQuery([item.title, item.summary, item.source].join(" ")).includes(search)
+    );
+    return json({
+      ...payload, data: data.slice(0, requested),
+      source: payload.stale ? "publisher-rss-stale-cache" : "publisher-rss",
+      meta: { stale: Boolean(payload.stale), staleSince: payload.staleSince || null },
+    });
   }
 
   if (path === "/api/search") {
@@ -1044,11 +1251,34 @@ async function route(request, env) {
       data: [], meta: { requiresSearch: true, minQueryLength: 2 },
       source: "sportscore-search",
     });
-    const data = await searchFootballEntities(query, perPage, env);
+    const normalizedQuery = normalizeFootballQuery(query);
+    let providerData = [];
+    let degraded = false;
+    try {
+      providerData = await searchFootballEntities(query, perPage, env);
+    } catch {
+      degraded = true;
+    }
+    const localCompetitions = KORAX_COMPETITIONS
+      .filter((item) => {
+        const searchable = normalizeFootballQuery([item.name, item.country, item.slug].join(" "));
+        return searchable.includes(normalizedQuery) || normalizedQuery.includes(searchable);
+      })
+      .map((item) => ({
+        id: item.slug, slug: item.slug, name: item.name, title: item.name,
+        kind: "competition", type: "competition", imageUrl: "", logoUrl: "",
+        country: item.country, subtitle: item.country, detailAvailable: true,
+        source: "korax-local-competition-index",
+      }));
+    const data = mergeFootballSearchResults(providerData, localCompetitions, perPage);
     return json({
       data,
-      meta: { count: data.length, query, kinds: [...new Set(data.map((item) => item.kind))] },
-      source: "sportscore",
+      meta: {
+        count: data.length, query,
+        kinds: [...new Set(data.map((item) => item.kind))],
+        degraded, fallbackCount: localCompetitions.length,
+      },
+      source: degraded ? "korax-search-fallback" : "sportscore+korax-index",
     });
   }
 
@@ -1068,8 +1298,13 @@ async function route(request, env) {
     const matches = live ? rows.filter(isLiveFixture) : rows;
     return json({
       data: matches.map(normalizeFixture),
-      meta: { count: matches.length, date, live },
-      source: "sportscore", updatedAt: new Date().toISOString(),
+      meta: {
+        count: matches.length, date, live,
+        stale: Boolean(payload?.__korax?.stale),
+        cachedAt: payload?.__korax?.cachedAt || null,
+      },
+      source: payload?.__korax?.stale ? "sportscore-stale-cache" : "sportscore",
+      updatedAt: new Date().toISOString(),
     });
   }
 
@@ -1100,7 +1335,15 @@ async function route(request, env) {
     const rows = Array.isArray(root) ? root : (root?.players || root?.topscorers ||
       root?.top_scorers || root?.scorers || root?.data || []);
     const data = rows.map((row, index) => normalizeTopScorer(row, index, stat)).filter(Boolean);
-    return json({ data, meta: { count: data.length, stat, competition: slug }, source: "sportscore" });
+    return json({
+      data,
+      meta: {
+        count: data.length, stat, competition: slug,
+        stale: Boolean(payload?.__korax?.stale),
+        cachedAt: payload?.__korax?.cachedAt || null,
+      },
+      source: payload?.__korax?.stale ? "sportscore-stale-cache" : "sportscore",
+    });
   }
 
   const competition = path.match(/^\/api\/competitions\/([A-Za-z0-9_-]+)$/);
@@ -1112,7 +1355,11 @@ async function route(request, env) {
     }
     if (!slug) return json({ error: "Competition not found" }, 404);
     const payload = await cachedProviderRequest("/api/widget/standings/", { sport: "football", slug }, env, 600);
-    return json({ data: normalizeStandingsPayload(payload), source: "sportscore" });
+    return json({
+      data: normalizeStandingsPayload(payload),
+      source: payload?.__korax?.stale ? "sportscore-stale-cache" : "sportscore",
+      meta: { stale: Boolean(payload?.__korax?.stale), cachedAt: payload?.__korax?.cachedAt || null },
+    });
   }
 
   if (path === "/api/teams" || path === "/api/players") {
@@ -1181,4 +1428,8 @@ export default {
   },
 };
 
-export { fantasyPosition, numericStat, calculateSeasonFantasyPoints, htmlText, classifyNewsCategory, parseRssFeed, normalizeFixture, isLiveFixture };
+export {
+  fantasyPosition, numericStat, calculateSeasonFantasyPoints, htmlText,
+  classifyNewsCategory, parseRssFeed, normalizeFixture, isLiveFixture,
+  shouldRetryProviderStatus, normalizeFootballQuery, mergeFootballSearchResults,
+};

@@ -73,6 +73,7 @@ private val KBorder = Color(0xFF27303B)
 class VisualShellActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        KoraxDataEngine.initialize(applicationContext)
         window.statusBarColor = android.graphics.Color.rgb(7, 9, 13)
         window.navigationBarColor = android.graphics.Color.rgb(7, 9, 13)
         @Suppress("DEPRECATION") window.decorView.systemUiVisibility = 0
@@ -118,13 +119,8 @@ private fun apiBase() = BuildConfig.KOORA_API_BASE_URL.trim().trimEnd('/')
 private suspend fun apiJson(path: String): JSONObject = withContext(Dispatchers.IO) {
     val base = apiBase()
     require(base.startsWith("https://")) { "خدمة البيانات غير مربوطة بعد. اضبط KOORA_API_BASE_URL أولًا." }
-    val c = (URL(base + path).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 9000; readTimeout = 13000; setRequestProperty("Accept", "application/json")
-    }
-    try {
-        if (c.responseCode !in 200..299) error("الخادم أعاد HTTP " + c.responseCode)
-        JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-    } finally { c.disconnect() }
+    KoraxDataEngine.request(base + path) as? JSONObject
+        ?: error("استجابة KORAX غير صالحة لهذا المسار.")
 }
 private fun JSONObject.rows() = optJSONArray("data") ?: JSONArray()
 private fun JSONObject.https(name: String) = optString(name).takeIf { it.startsWith("https://") }.orEmpty()
@@ -262,7 +258,12 @@ private fun KoraxApp() {
                     { tab = "news" },
                     { tab = "favorites" },
                     { tab = "notifications" },
-                    { context.startActivity(Intent(context, MainActivity::class.java)) }
+                    {
+                        context.startActivity(
+                            Intent(context, MainActivity::class.java)
+                                .putExtra(KORAX_EXTRA_OPEN_SEARCH, true)
+                        )
+                    }
                 )
             }
         }
@@ -354,8 +355,6 @@ private fun NewsScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("الكل") }
-    var query by rememberSaveable { mutableStateOf("") }
-    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf<NewsItem?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -383,33 +382,19 @@ private fun NewsScreen(
     }
 
     LaunchedEffect(Unit) { refresh() }
-    val filtered = articles.filter {
-        matchesCategory(it, category) && (query.isBlank() || (it.title + " " + it.summary).contains(query, true))
-    }
+    val filtered = articles.filter { matchesCategory(it, category) }
 
     Column(Modifier.fillMaxSize()) {
         BrandToolbar(
-            onSearch = { searchExpanded = !searchExpanded },
+            onSearch = {
+                context.startActivity(
+                    Intent(context, MainActivity::class.java)
+                        .putExtra(KORAX_EXTRA_OPEN_SEARCH, true)
+                )
+            },
             onLive = onOpenLive,
             onDate = { chooseMatchDate() }
         )
-        if (searchExpanded) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-                placeholder = { Text("ابحث عن لاعب أو نادٍ أو خبر...", color = KMuted, fontSize = 12.sp) },
-                leadingIcon = { Icon(Icons.Filled.Search, null, tint = KLime) },
-                trailingIcon = {
-                    TextButton(onClick = { query = ""; searchExpanded = false }) {
-                        Text("إغلاق", color = KLime, fontSize = 10.sp)
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp)
-            )
-            Spacer(Modifier.height(7.dp))
-        }
         LazyRow(contentPadding = PaddingValues(horizontal = 13.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(newsCategories) { option ->
                 FilterChip(

@@ -54,3 +54,35 @@ test("goalkeeper scoring includes saves and penalty events", () => {
   ];
   assert.equal(calculateSeasonFantasyPoints("GK", details), 15);
 });
+
+test("provider retry policy retries transient upstream failures only", async () => {
+  const { shouldRetryProviderStatus } = await import("./index.js");
+  assert.equal(shouldRetryProviderStatus(408), true);
+  assert.equal(shouldRetryProviderStatus(429), true);
+  assert.equal(shouldRetryProviderStatus(503), true);
+  assert.equal(shouldRetryProviderStatus(404), false);
+  assert.equal(shouldRetryProviderStatus(403), false);
+});
+
+test("football search normalization handles common Arabic spelling variants", async () => {
+  const { normalizeFootballQuery } = await import("./index.js");
+  assert.equal(normalizeFootballQuery("أَهْلِيّ"), "اهلي");
+  assert.equal(normalizeFootballQuery("ريال   مدريد"), "ريال مدريد");
+  assert.equal(normalizeFootballQuery("Barcelona"), "barcelona");
+});
+
+test("global search merges local competition fallbacks without provider duplicates", async () => {
+  const { mergeFootballSearchResults } = await import("./index.js");
+  const provider = [
+    { id: "arsenal", kind: "team", name: "Arsenal" },
+    { id: "premier", kind: "competition", name: "Premier League", source: "provider" },
+  ];
+  const fallback = [
+    { id: "premier", kind: "competition", name: "الدوري الإنجليزي", source: "local" },
+    { id: "laliga", kind: "competition", name: "LaLiga", source: "local" },
+  ];
+  const merged = mergeFootballSearchResults(provider, fallback, 10);
+  assert.equal(merged.length, 3);
+  assert.equal(merged[1].source, "provider");
+  assert.equal(merged[2].id, "laliga");
+});
