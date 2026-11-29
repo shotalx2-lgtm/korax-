@@ -435,7 +435,11 @@ async function cachedProviderRequest(path, params, env, ttlSeconds) {
           "x-korax-cached-at": cachedAt,
         },
       })),
-      cache.delete(PROVIDER_CIRCUIT_KEY),
+      cache.put(PROVIDER_CIRCUIT_KEY, new Response(JSON.stringify({
+        failures: 0, openUntil: 0, lastRecoveredAt: cachedAt,
+      }), {
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" },
+      })),
     ]);
     return payload;
   } catch (error) {
