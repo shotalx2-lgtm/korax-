@@ -286,8 +286,18 @@ private class KooraRepository {
             else -> return@withContext null
         }
         try {
-            val json = request("$baseUrl/api/$path/$id")
-            if (json is JSONObject) parseRecord(json, kind) else null
+            val response = request("$baseUrl/api/$path/$id")
+            val envelope = response as? JSONObject ?: return@withContext null
+            val root = envelope.optJSONObject("data") ?: envelope
+            val item = when (kind) {
+                "match" -> root.optJSONObject("match") ?: root
+                "team", "national_team" -> root.optJSONObject("team")
+                    ?: root.optJSONObject("participant") ?: root
+                "player" -> root.optJSONObject("player") ?: root.optJSONObject("athlete") ?: root
+                "competition" -> root.optJSONObject("competition") ?: root
+                else -> root
+            }
+            parseRecord(item, kind)
         } catch (_: Exception) {
             null
         }
@@ -896,8 +906,18 @@ private fun DetailScreen(
     var loading by remember { mutableStateOf(initial == null) }
     var selectedSection by remember(kind, id) { mutableStateOf("overview") }
     LaunchedEffect(kind, id) {
+        val previous = record
         val detailedRecord = repository.detail(kind, id)
-        if (detailedRecord != null) record = detailedRecord
+        if (detailedRecord != null) {
+            record = detailedRecord.copy(
+                title = if (detailedRecord.title == "معلومة غير متاحة") previous?.title ?: detailedRecord.title else detailedRecord.title,
+                subtitle = detailedRecord.subtitle.ifBlank { previous?.subtitle.orEmpty() },
+                imageUrl = detailedRecord.imageUrl ?: previous?.imageUrl,
+                linkedTeamId = detailedRecord.linkedTeamId.ifBlank { previous?.linkedTeamId.orEmpty() },
+                linkedTeamName = detailedRecord.linkedTeamName.ifBlank { previous?.linkedTeamName.orEmpty() },
+                linkedTeamImage = detailedRecord.linkedTeamImage ?: previous?.linkedTeamImage
+            )
+        }
         loading = false
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
