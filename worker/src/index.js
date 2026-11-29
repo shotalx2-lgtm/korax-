@@ -780,6 +780,154 @@ const KORAX_COMPETITIONS = [
 ];
 
 
+function searchEntityKind(item, hint = "") {
+  const raw = String(item?.type || item?.entity_type || item?.result_type || item?.kind || item?.category || "").toLowerCase().replace(/[\\s-]+/g, "_");
+  const group = String(hint || "").toLowerCase().replace(/[\\s-]+/g, "_");
+  if (item?.is_national_team === true || item?.national_team === true ||
+      raw.includes("national") || raw === "country" || group.includes("national") || group === "countries") {
+    return "national_team";
+  }
+  if (raw.includes("player") || group === "players" || group === "player") return "player";
+  if (raw.includes("competition") || raw.includes("league") || raw.includes("tournament") ||
+      ["competitions", "competition", "leagues", "league", "tournaments", "tournament"].includes(group)) return "competition";
+  if (raw.includes("team") || raw.includes("club") || ["teams", "team", "clubs"].includes(group)) return "team";
+  return "";
+}
+
+function searchEntitySlug(item) {
+  const direct = item?.slug || item?.url_slug || item?.player_slug || item?.team_slug ||
+    item?.competition_slug || item?.league_slug || item?.slug_name;
+  if (direct !== undefined && direct !== null && String(direct).trim()) return String(direct).trim();
+  const candidate = item?.url || item?.href || item?.site_url || item?.permalink || item?.link || "";
+  if (candidate) {
+    try {
+      const segments = new URL(String(candidate), SPORTSCORE).pathname.split("/").filter(Boolean);
+      const ignored = new Set(["team", "teams", "player", "players", "competition", "competitions", "league", "leagues", "football"]);
+      const last = segments.reverse().find((part) => !ignored.has(part.toLowerCase()));
+      if (last) return decodeURIComponent(last);
+    } catch { /* use the provider ID below */ }
+  }
+  return item?.id !== undefined && item?.id !== null ? String(item.id) : "";
+}
+
+function collectSearchEntities(value, hint = "", output = [], depth = 0) {
+  if (depth > 6 || value === null || value === undefined) return output;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (!item || typeof item !== "object") continue;
+      const kind = searchEntityKind(item, hint);
+      const name = nestedName(item) || item.title || item.label || item.display_name || "";
+      if (kind && name) output.push({ item, kind });
+      for (const [key, child] of Object.entries(item)) {
+        if (child && typeof child === "object" && (Array.isArray(child) || depth < 3)) {
+          collectSearchEntities(child, key, output, depth + 1);
+        }
+      }
+    }
+    return output;
+  }
+  if (typeof value !== "object") return output;
+  const groupKeys = [
+    "players", "player", "teams", "team", "clubs", "competitions", "competition",
+    "leagues", "league", "tournaments", "tournament", "national_teams", "nationalTeams",
+    "countries", "country", "results", "items", "data", "search", "entities",
+  ];
+  let foundGroup = false;
+  for (const key of groupKeys) {
+    const child = value[key];
+    if (child && typeof child === "object") {
+      foundGroup = true;
+      collectSearchEntities(child, key, output, depth + 1);
+    }
+  }
+  if (!foundGroup) {
+    const kind = searchEntityKind(value, hint);
+    const name = nestedName(value) || value.title || value.label || value.display_name || "";
+    if (kind && name) output.push({ item: value, kind });
+  }
+  return output;
+}
+
+function normalizeSearchEntity({ item, kind }) {
+  const name = nestedName(item) || item?.title || item?.label || item?.display_name || "";
+  const slug = searchEntitySlug(item);
+  if (!name || !slug) return null;
+  const image = item?.image_path || item?.imageUrl || item?.image_url ||
+    item?.logoUrl || item?.logo_url || item?.crest || item?.logo || item?.image || "";
+  const country = nestedName(item?.country) || item?.country_name || nestedName(item?.nationality) || "";
+  const team = item?.team || item?.club || item?.participant || null;
+  const position = nestedName(item?.position) || item?.position_name || item?.role || "";
+  const competition = item?.competition || item?.league || null;
+  return {
+    id: slug,
+    slug,
+    name,
+    title: name,
+    kind,
+    type: kind,
+    imageUrl: typeof image === "string" && /^https:\/\//i.test(image) ? image : "",
+    logoUrl: typeof image === "string" && /^https:\/\//i.test(image) ? image : "",
+    country,
+    position,
+    team: team ? (typeof team === "string" ? { name: team } : {
+      id: String(team.id || team.slug || ""),
+      name: nestedName(team),
+      image_path: team.image_path || team.logo || "",
+    }) : null,
+    competition: competition ? { name: nestedName(competition) || String(competition) } : null,
+    subtitle: kind === "player"
+      ? [position, nestedName(team)].filter(Boolean).join(" • ")
+      : country,
+    detailAvailable: Boolean(item?.slug || item?.url_slug || item?.player_slug ||
+      item?.team_slug || item?.competition_slug || item?.url || item?.href || item?.site_url),
+  };
+}
+
+function normalizeSearchPayload(payload) {
+  const root = unwrap(payload);
+  const collected = collectSearchEntities(root);
+  const unique = new Map();
+  for (const entry of collected) {
+    const normalized = normalizeSearchEntity(entry);
+    if (!normalized) continue;
+    const key = normalized.kind + ":" + normalized.id;
+    if (!unique.has(key)) unique.set(key, normalized);
+  }
+  return Array.from(unique.values());
+}
+
+async function searchFootballEntities(query, limit, env) {
+  const payload = await cachedProviderRequest("/api/v1/search/", {
+    q: query, sport: "football", limit,
+  }, env, 180);
+  return normalizeSearchPayload(payload).slice(0, limit);
+}
+
+function normalizeTopScorer(row, index, stat) {
+  const player = row?.player && typeof row.player === "object" ? row.player : row;
+  const team = row?.team || row?.club || player?.team || player?.club || {};
+  const details = row?.statistics || row?.details || player?.statistics || [];
+  const name = nestedName(player) || row?.player_name || row?.name || "";
+  const id = String(player?.slug || row?.player_slug || player?.id || row?.player_id || row?.id || "");
+  if (!name || !id) return null;
+  const score = numericStat(details, stat === "assists" ? "Assists" : "Goals") ||
+    Number(row?.[stat] ?? player?.[stat] ?? 0) || 0;
+  const image = player?.image_path || player?.image || player?.image_url ||
+    row?.player_image || row?.imageUrl || "";
+  return {
+    id,
+    slug: String(player?.slug || row?.player_slug || id),
+    rank: index + 1,
+    name,
+    team: { id: String(team?.slug || team?.id || ""), name: nestedName(team) || row?.team_name || "" },
+    position: fantasyPosition(player?.position || row?.position || ""),
+    imageUrl: typeof image === "string" && /^https:\/\//i.test(image) ? image : "",
+    value: score,
+    stat,
+    appearances: numericStat(details, "Appearances", "Appearences") || Number(row?.appearances || 0),
+  };
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -799,6 +947,20 @@ async function route(request, env) {
     if (language === "ar" || language === "en") data = data.filter((item) => item.language === language);
     if (category) data = data.filter((item) => item.category === category);
     return json({ ...payload, data: data.slice(0, requested), source: "publisher-rss" });
+  }
+
+  if (path === "/api/search") {
+    const query = (url.searchParams.get("q") || url.searchParams.get("search") || "").trim();
+    if (query.length < 2) return json({
+      data: [], meta: { requiresSearch: true, minQueryLength: 2 },
+      source: "sportscore-search",
+    });
+    const data = await searchFootballEntities(query, perPage, env);
+    return json({
+      data,
+      meta: { count: data.length, query, kinds: [...new Set(data.map((item) => item.kind))] },
+      source: "sportscore",
+    });
   }
 
   if (path === "/api/fantasy/players") return json(await getCachedFantasyPlayers(env));
@@ -835,6 +997,23 @@ async function route(request, env) {
     source: "sportscore-competition-index",
   });
 
+  const scorer = path.match(/^\\/api\\/competitions\\/([A-Za-z0-9_-]+)\\/topscorers$/);
+  if (scorer) {
+    const stat = url.searchParams.get("stat") === "assists" ? "assists" : "goals";
+    const slug = scorer[1] === "saudi-pro-league"
+      ? await resolveFantasyCompetition(FANTASY_LEAGUE_TARGETS.find((item) => item.key === "saudi"), env)
+      : scorer[1];
+    if (!slug) return json({ error: "Competition not found" }, 404);
+    const payload = await cachedProviderRequest("/api/widget/topscorers/", {
+      sport: "football", slug, limit: perPage, stat,
+    }, env, 600);
+    const root = unwrap(payload);
+    const rows = Array.isArray(root) ? root : (root?.players || root?.topscorers ||
+      root?.top_scorers || root?.scorers || root?.data || []);
+    const data = rows.map((row, index) => normalizeTopScorer(row, index, stat)).filter(Boolean);
+    return json({ data, meta: { count: data.length, stat, competition: slug }, source: "sportscore" });
+  }
+
   const competition = path.match(/^\/api\/competitions\/([A-Za-z0-9_-]+)$/);
   if (competition) {
     let slug = competition[1];
@@ -848,16 +1027,14 @@ async function route(request, env) {
   }
 
   if (path === "/api/teams" || path === "/api/players") {
-    const search = (url.searchParams.get("search") || "").trim();
-    if (search.length < 2) return json({ data: [], meta: { requiresSearch: true }, source: "sportscore-search" });
-    const payload = await cachedProviderRequest("/api/v1/search/", { q: search, sport: "football", limit: perPage }, env, 300);
-    const root = unwrap(payload);
-    const kind = path === "/api/teams" ? "team" : "player";
-    const keys = kind === "team" ? ["teams", "team"] : ["players", "player"];
-    let rows = [];
-    for (const key of keys) if (Array.isArray(root?.[key])) { rows = root[key]; break; }
-    if (!rows.length && Array.isArray(root?.results)) rows = root.results.filter((row) => String(row.type || "").toLowerCase().includes(kind));
-    return json({ data: rows, source: "sportscore" });
+    const query = (url.searchParams.get("search") || "").trim();
+    if (query.length < 2) return json({ data: [], meta: { requiresSearch: true, minQueryLength: 2 }, source: "sportscore-search" });
+    const requestedKind = path === "/api/teams" ? "team" : "player";
+    const data = (await searchFootballEntities(query, perPage, env))
+      .filter((item) => requestedKind === "team"
+        ? item.kind === "team" || item.kind === "national_team"
+        : item.kind === "player");
+    return json({ data, source: "sportscore" });
   }
 
   const team = path.match(/^\/api\/teams\/([A-Za-z0-9_-]+)$/);
