@@ -27,7 +27,8 @@ This checklist distinguishes implemented code from live verification. A checked 
 - [ ] Set `KOORA_API_BASE_URL` to the verified Worker HTTPS origin in GitHub Actions.
 - [ ] Set repository variable `KORAX_RELEASE_APPROVED=true` only after every applicable gate in this document has been completed and reviewed; the Android workflow blocks signed release artifacts unless this explicit approval exists.
 - [ ] Integrate entity search into the primary navigation/search experience rather than leaving it only under More.
-- [ ] Implement and test cloud persistence, access control and synchronization for user profiles, favorites, fantasy squads, preferences and comments before describing those features as account-backed.
+- [ ] Publish the supplied Firestore rules to the correct Firebase project and test that a signed-in user can access only their own `fantasyTeams/{uid}` document; verify conflict handling and restore behavior on a second device.
+- [ ] Implement cloud persistence, access control and synchronization for user profiles, favorites, preferences and comments before describing those features as account-backed. Current news comments are stored locally; Fantasy has local-first state with an optional per-user Firestore squad document after sign-in.
 - [ ] Implement Firebase Cloud Messaging delivery, device-token lifecycle, notification preferences, deep links and notification sound/channel behavior.
 - [ ] Finish accessibility, Arabic/RTL, screen-size, process-death, offline/error/retry and lower-end-device QA.
 
