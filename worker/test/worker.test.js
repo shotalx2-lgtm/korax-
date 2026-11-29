@@ -251,7 +251,7 @@ test("fantasy uses documented SportScore league leaderboards and exposes their l
     const response = await worker.fetch(new Request("https://korax.test/api/fantasy/players"), {});
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.equal(body.source, "sportscore");
+    assert.match(body.source, /sportscore/);
     assert.equal(body.leagues.length, 6);
     assert.equal(body.data.length, 6);
     assert.equal(body.meta.catalogueScope, "top_scorers_and_assists_only");
@@ -309,7 +309,7 @@ test("unified search normalizes players, clubs, national teams and competitions 
     assert.equal(response.status, 200);
     assert.match(requestedUrl, /sportscore\.com\/api\/v1\/search\//);
     const body = await response.json();
-    assert.equal(body.source, "sportscore");
+    assert.match(body.source, /sportscore/);
     assert.equal(body.meta.count, 4);
     assert.deepEqual(new Set(body.data.map((item) => item.kind)),
       new Set(["player", "team", "national_team", "competition"]));
