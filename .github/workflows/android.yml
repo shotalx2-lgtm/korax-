@@ -147,6 +147,8 @@ jobs:
         id: release_config
         env:
           KOORA_API_BASE_URL: ${{ secrets.KOORA_API_BASE_URL }}
+          KORAX_RELEASE_APPROVED: ${{ vars.KORAX_RELEASE_APPROVED }}
+          RELEASE_REF: ${{ github.ref }}
           FIREBASE_CONFIG_VALID: ${{ env.FIREBASE_CONFIG_VALID }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -167,6 +169,14 @@ jobs:
             echo "Release distribution blocked: configure the stable Android upload key secrets."
             ready=false
           fi
+          if [ "$RELEASE_REF" != "refs/heads/main" ]; then
+            echo "Release distribution blocked: signed public candidates may only be produced from main."
+            ready=false
+          fi
+          if [ "$KORAX_RELEASE_APPROVED" != "true" ]; then
+            echo "Release distribution blocked: set repository variable KORAX_RELEASE_APPROVED=true only after every release-readiness gate is verified."
+            ready=false
+          fi
           echo "ready=$ready" >> "$GITHUB_OUTPUT"
 
       - name: Run Android unit tests
@@ -175,12 +185,52 @@ jobs:
       - name: Build debug variant for CI verification only
         run: gradle :app:assembleDebug --stacktrace -PKOORA_API_BASE_URL="${{ secrets.KOORA_API_BASE_URL }}"
 
+      - name: Verify live backend before release build
+        id: backend_smoke
+        if: steps.release_config.outputs.ready == 'true' && steps.backend_smoke.outcome == 'success'
+        env:
+          WORKER_URL: ${{ secrets.KOORA_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const base = process.env.WORKER_URL.replace(/\\/+$/, "");
+          async function json(path) {
+            const response = await fetch(base + path, { signal: AbortSignal.timeout(18000) });
+            const raw = await response.text();
+            let body;
+            try { body = JSON.parse(raw); }
+            catch { throw new Error(path + " returned non-JSON HTTP " + response.status); }
+            if (!response.ok) throw new Error(path + " returned HTTP " + response.status + ": " + JSON.stringify(body).slice(0, 300));
+            return body;
+          }
+          const health = await json("/health");
+          if (health.ok !== true || health.provider !== "SportScore") throw new Error("Worker health verification failed");
+          const news = await json("/api/news?per_page=30");
+          if (!Array.isArray(news.data) || news.data.length === 0) throw new Error("News endpoint returned no article data");
+          const languages = new Set(news.data.map(item => item.language));
+          if (!languages.has("ar") || !languages.has("en")) throw new Error("News endpoint must return Arabic and English articles");
+          const date = await json("/api/matches?date=" + new Date().toISOString().slice(0, 10));
+          if (!Array.isArray(date.data)) throw new Error("Date fixtures endpoint is invalid");
+          const live = await json("/api/matches?live=1");
+          if (!Array.isArray(live.data)) throw new Error("Live matches endpoint is invalid");
+          const search = await json("/api/search?q=Messi&per_page=20");
+          if (!Array.isArray(search.data) || !search.data.some(item => item.kind === "player")) {
+            throw new Error("Unified player search is not returning a player record");
+          }
+          const competitions = await json("/api/competitions");
+          if (!Array.isArray(competitions.data) || competitions.data.length === 0) throw new Error("Competition index is empty");
+          console.log("Live backend smoke checks passed:", JSON.stringify({
+            news: news.data.length, fixtures: date.data.length, live: live.data.length,
+            search: search.data.length, competitions: competitions.data.length
+          }));
+          NODE
+
       - name: Build optimized signed release APK
-        if: steps.release_config.outputs.ready == 'true'
+        if: steps.release_config.outputs.ready == 'true' && steps.backend_smoke.outcome == 'success'
         run: gradle :app:assembleRelease --stacktrace -PKOORA_API_BASE_URL="${{ secrets.KOORA_API_BASE_URL }}"
 
       - name: Verify release APK signature
-        if: steps.release_config.outputs.ready == 'true'
+        if: steps.release_config.outputs.ready == 'true' && steps.backend_smoke.outcome == 'success'
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/release/app-release.apk"
@@ -189,7 +239,7 @@ jobs:
           file "$APK"
 
       - name: Prepare signed release APK asset
-        if: steps.release_config.outputs.ready == 'true'
+        if: steps.release_config.outputs.ready == 'true' && steps.backend_smoke.outcome == 'success'
         run: cp app/build/outputs/apk/release/app-release.apk KORAX-Android.apk
 
       - name: Publish signed APK as a GitHub prerelease
@@ -208,7 +258,7 @@ jobs:
           files: KORAX-Android.apk
 
       - name: Upload signed APK workflow artifact
-        if: steps.release_config.outputs.ready == 'true'
+        if: steps.release_config.outputs.ready == 'true' && steps.backend_smoke.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: KORAX-signed-release-candidate
