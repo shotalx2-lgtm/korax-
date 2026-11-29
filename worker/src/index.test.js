@@ -86,3 +86,26 @@ test("global search merges local competition fallbacks without provider duplicat
   assert.equal(merged[1].source, "provider");
   assert.equal(merged[2].id, "laliga");
 });
+
+
+test("match event normalization preserves assist names and secure event images", async () => {
+  const { normalizeFixture } = await import("./index.js");
+  const match = normalizeFixture({
+    id: "match-1",
+    home_team: { id: 1, name: "Home" },
+    away_team: { id: 2, name: "Away" },
+    events: [{
+      minute: 67,
+      type: { name: "Goal" },
+      player: { id: 10, name: "Scorer", image_path: "https://images.example/scorer.png" },
+      assist_player: { id: 11, name: "Assister", image_path: "https://images.example/assister.png" },
+      team: { id: 1, name: "Home", image_path: "https://images.example/home.png" },
+      addition: "Header"
+    }]
+  });
+  assert.equal(match.events[0].player_name, "Scorer");
+  assert.equal(match.events[0].assist_player_name, "Assister");
+  assert.equal(match.events[0].player_image_url, "https://images.example/scorer.png");
+  assert.equal(match.events[0].assist_player_image_url, "https://images.example/assister.png");
+  assert.equal(match.events[0].team_image_url, "https://images.example/home.png");
+});
