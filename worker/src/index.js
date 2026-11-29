@@ -716,8 +716,8 @@ async function loadFantasyLeaguePlayers(target, env) {
     reason: "competition_not_found", players: [],
   };
   const [goalsPayload, assistsPayload] = await Promise.all([
-    cachedProviderRequest("/api/v1/topscorers/", { sport: "football", slug, limit: 50, stat: "goals" }, env, 3600),
-    cachedProviderRequest("/api/v1/topscorers/", { sport: "football", slug, limit: 50, stat: "assists" }, env, 3600),
+    cachedProviderRequest("/api/widget/topscorers/", { sport: "football", slug, limit: 50, stat: "goals" }, env, 3600),
+    cachedProviderRequest("/api/widget/topscorers/", { sport: "football", slug, limit: 50, stat: "assists" }, env, 3600),
   ]);
   const rowsFor = (payload) => {
     const root = unwrap(payload);
