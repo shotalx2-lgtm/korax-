@@ -1,0 +1,91 @@
+name: Deploy KORAX Cloudflare Worker
+
+on:
+  push:
+    branches:
+      - feature/korax-sportscore-rss-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Test, deploy and smoke-test KORAX Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout KORAX
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test Worker
+        working-directory: worker
+        run: |
+          npm run check
+          npm test
+
+      - name: Resolve Cloudflare account
+        id: account
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CF_API_TOKEN" ]; then
+            echo "::error::Missing GitHub Actions secret CLOUDFLARE_API_TOKEN. Add a Cloudflare API token with Workers Scripts edit permission."
+            exit 1
+          fi
+
+          if [ -n "$CF_ACCOUNT_ID" ]; then
+            echo "account_id=$CF_ACCOUNT_ID" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          response="$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CF_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            https://api.cloudflare.com/client/v4/accounts)"
+          account_id="$(printf '%s' "$response" | node -e '
+            let raw = "";
+            process.stdin.on("data", chunk => raw += chunk);
+            process.stdin.on("end", () => {
+              const body = JSON.parse(raw);
+              if (!body.success) throw new Error("Cloudflare account lookup failed");
+              const accounts = body.result || [];
+              if (accounts.length !== 1) {
+                throw new Error("Found " + accounts.length + " Cloudflare accounts. Set CLOUDFLARE_ACCOUNT_ID in GitHub Actions secrets.");
+              }
+              process.stdout.write(accounts[0].id);
+            });
+          ')"
+          if [ -z "$account_id" ]; then
+            echo "::error::Could not determine the Cloudflare account ID."
+            exit 1
+          fi
+          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy production Worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ steps.account.outputs.account_id }}
+          workingDirectory: worker
+          command: deploy
+
+      - name: Verify production health and search API
+        env:
+          WORKER_URL: https://korax-sports-proxy.shotalx2.workers.dev
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --retry-delay 2 "$WORKER_URL/health" -o /tmp/korax-health.json
+          node -e "const x=require('/tmp/korax-health.json'); if(x.ok !== true || x.provider !== 'SportScore') process.exit(1)"
+          curl --fail --silent --show-error --retry 2 --retry-delay 2 "$WORKER_URL/api/search?q=Messi&per_page=10" -o /tmp/korax-search.json
+          node -e "const x=require('/tmp/korax-search.json'); if(!Array.isArray(x.data)) { console.error(x); process.exit(1) }"
+          curl --fail --silent --show-error "$WORKER_URL/api/competitions" -o /tmp/korax-competitions.json
+          node -e "const x=require('/tmp/korax-competitions.json'); if(!Array.isArray(x.data) || x.data.length < 1) process.exit(1)"
+          echo "KORAX Worker health, search response and competition index verified."
