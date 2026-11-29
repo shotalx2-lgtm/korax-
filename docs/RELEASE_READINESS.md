@@ -49,6 +49,8 @@ This checklist distinguishes implemented code from live verification. A checked 
 - [ ] Add structured server logging, error tracking, request IDs, alerting, uptime monitoring, rate limiting/abuse controls and operational dashboards.
 - [ ] Define database/cache architecture, retention, backups, restoration tests, migrations and incident recovery for user-generated and fantasy data.
 - [ ] Run dependency/security scans, secret scans, authorization tests and an independent security review.
+- [ ] Plan for million-user scale with measured peak QPS, expected cache hit ratios, regional distribution, database throughput, provider quotas and fallback behavior. The current SportScore anonymous tier is approximately 10,000 requests per 24 hours per IP; obtain written higher-volume limits/SLA before a large public launch.
+- [ ] Select an appropriate Cloudflare Workers plan and spending limit. The current Free plan is limited to 100,000 Worker requests/day; do not assume the free tier supports a million-user service.
 - [ ] Run load tests for expected peak concurrent traffic and provider quotas. Establish numeric capacity targets and SLOs before making any scale claim.
 - [ ] Run physical-device regression tests on supported Android versions and screen sizes, including slow networks and intermittent connectivity.
 - [ ] Complete a staged closed beta, resolve all critical/high defects, and verify crash-free sessions and server error rates before public rollout.
