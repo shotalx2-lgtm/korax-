@@ -781,8 +781,8 @@ const KORAX_COMPETITIONS = [
 
 
 function searchEntityKind(item, hint = "") {
-  const raw = String(item?.type || item?.entity_type || item?.result_type || item?.kind || item?.category || "").toLowerCase().replace(/[\\s-]+/g, "_");
-  const group = String(hint || "").toLowerCase().replace(/[\\s-]+/g, "_");
+  const raw = String(item?.type || item?.entity_type || item?.result_type || item?.kind || item?.category || "").toLowerCase().replace(/[\s-]+/g, "_");
+  const group = String(hint || "").toLowerCase().replace(/[\s-]+/g, "_");
   if (item?.is_national_team === true || item?.national_team === true ||
       raw.includes("national") || raw === "country" || group.includes("national") || group === "countries") {
     return "national_team";
@@ -829,7 +829,7 @@ function collectSearchEntities(value, hint = "", output = [], depth = 0) {
       const name = nestedName(item) || item.title || item.label || item.display_name || "";
       if (kind && name) output.push({ item, kind });
       for (const [key, child] of Object.entries(item)) {
-        const normalizedKey = key.toLowerCase().replace(/[\\s-]+/g, "_");
+        const normalizedKey = key.toLowerCase().replace(/[\s-]+/g, "_");
         if (groupKinds[normalizedKey] && child && typeof child === "object") {
           collectSearchEntities(child, groupKinds[normalizedKey], output, depth + 1);
         }
@@ -841,7 +841,7 @@ function collectSearchEntities(value, hint = "", output = [], depth = 0) {
   let followedGroup = false;
   for (const [key, child] of Object.entries(value)) {
     if (!child || typeof child !== "object") continue;
-    const normalizedKey = key.toLowerCase().replace(/[\\s-]+/g, "_");
+    const normalizedKey = key.toLowerCase().replace(/[\s-]+/g, "_");
     if (groupKinds[normalizedKey]) {
       followedGroup = true;
       collectSearchEntities(child, groupKinds[normalizedKey], output, depth + 1);
