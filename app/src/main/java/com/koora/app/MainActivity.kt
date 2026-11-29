@@ -810,6 +810,7 @@ private fun ExploreScreen(
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf("") }
     var recentSearches by remember { mutableStateOf(KoraxDataEngine.recentSearches()) }
+    var recentEntities by remember { mutableStateOf(KoraxDataEngine.recentVisits(6)) }
 
     LaunchedEffect(query) {
         val term = query.trim()
@@ -883,6 +884,28 @@ private fun ExploreScreen(
             }
             Spacer(Modifier.height(8.dp))
         }
+        if (query.trim().length < 2 && recentEntities.isNotEmpty()) {
+            Text("فتحت مؤخرًا", color = Muted, style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                recentEntities.forEach { entity ->
+                    val kind = entity.optString("kind")
+                    val id = entity.optString("key").substringAfter(':', "")
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            if (kind.isNotBlank() && id.isNotBlank()) {
+                                nav.navigate("detail/${Uri.encode(kind)}/${Uri.encode(id)}")
+                            }
+                        },
+                        label = { Text(entity.optString("title"), maxLines = 1) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         when {
             searching -> LoadingBlock()
             searchError.isNotBlank() -> EmptyPanel("تعذّر البحث الآن", searchError)
@@ -899,6 +922,7 @@ private fun ExploreScreen(
                 items(records, key = { "${it.kind}:${it.id}" }) { record ->
                     RecordRow(record, favorites.contains(record.favoriteKey), { onFavorite(record) }) {
                         KoraxDataEngine.rememberVisit(record.favoriteKey, record.title, record.kind)
+                        recentEntities = KoraxDataEngine.recentVisits(6)
                         nav.navigate("detail/${record.kind}/${record.id}")
                     }
                 }

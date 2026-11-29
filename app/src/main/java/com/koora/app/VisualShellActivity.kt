@@ -815,6 +815,7 @@ private fun MoreScreen(home: () -> Unit, favorites: () -> Unit, notifications: (
         KoraxHeader("المزيد", "إعدادات وتجربتك في KORAX")
         Column(Modifier.padding(horizontal = 14.dp)) {
             AccountCard()
+            EngineStatusPanel()
             MoreRow("البحث الذكي", "ابحث عن لاعب أو نادي أو منتخب أو دوري وافتح ملفه", "⌕", explore)
             MoreRow("الأخبار", "العودة إلى مركز الأخبار", "⌂", home)
             MoreRow("المفضلة", "الأندية واللاعبون الذين تتابعهم", "♡", favorites)
@@ -823,6 +824,100 @@ private fun MoreScreen(home: () -> Unit, favorites: () -> Unit, notifications: (
         }
     }
 }
+@Composable
+private fun EngineStatusPanel() {
+    var providerState by remember { mutableStateOf("جارٍ فحص حالة الخدمة...") }
+    var newsState by remember { mutableStateOf("جارٍ فحص مصادر الأخبار...") }
+    var feedback by remember { mutableStateOf("") }
+    var memory by remember { mutableStateOf(KoraxDataEngine.memorySummary()) }
+    var refreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun refreshStatus() {
+        refreshing = true
+        feedback = ""
+        val result = runCatching { apiJson("/api/engine/status") }
+        result.onSuccess { payload ->
+            val data = payload.optJSONObject("data")
+            val provider = data?.optJSONObject("provider")
+            providerState = when (provider?.optString("state")) {
+                "circuit-open" -> "المصدر يواجه عطلًا مؤقتًا؛ يجري استخدام آخر بيانات محفوظة عند توفرها"
+                "recovering-or-unverified" -> "تم رصد إخفاق سابق؛ المحرك يعيد المحاولة ويراقب المصدر"
+                "not-recently-checked" -> "المصدر لم يُختبر في هذه اللحظة"
+                else -> "حالة المصدر غير محددة"
+            }
+            val news = data?.optJSONObject("news")
+            val health = news?.optJSONObject("health")
+            val available = health?.optInt("feedsAvailable", -1) ?: -1
+            val total = news?.optInt("configuredFeeds", 0) ?: 0
+            newsState = if (available >= 0) {
+                "مصادر الأخبار المتاحة في آخر تحديث: $available من ${health?.optInt("feedsTotal", total) ?: total}"
+            } else {
+                "تم إعداد $total مصدر RSS؛ لم تتوفر لقطة حالة حديثة بعد"
+            }
+        }.onFailure {
+            providerState = "تعذّر الوصول إلى لوحة حالة الخادم"
+            newsState = "تظهر حالة المصادر بعد نشر تحديث الـWorker"
+            feedback = it.message ?: "الخدمة غير متاحة الآن"
+        }
+        memory = KoraxDataEngine.memorySummary()
+        refreshing = false
+    }
+
+    LaunchedEffect(Unit) { refreshStatus() }
+
+    Card(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        colors = CardDefaults.cardColors(containerColor = KCard),
+        border = BorderStroke(1.dp, KBorder),
+        shape = RoundedCornerShape(17.dp)
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("KORAX DATA ENGINE", color = KLime, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text("مركز مراقبة البيانات والذاكرة الذكية", color = KMuted, fontSize = 10.sp)
+                }
+                Text("●", color = if (feedback.isBlank()) KLime else Color(0xFFFFB55E), fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(11.dp))
+            Text("مصدر بيانات كرة القدم", color = KText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(providerState, color = KMuted, fontSize = 10.sp, lineHeight = 16.sp)
+            Spacer(Modifier.height(8.dp))
+            Text("مصادر الأخبار", color = KText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(newsState, color = KMuted, fontSize = 10.sp, lineHeight = 16.sp)
+            Divider(color = KBorder, modifier = Modifier.padding(vertical = 10.dp))
+            Text("ذاكرة الجهاز", color = KText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${memory.optInt("recentSearches")} عمليات بحث محفوظة • ${memory.optInt("recentEntities")} عناصر فتحتها • ${memory.optInt("cacheEntries")} استجابات مخزنة",
+                color = KLime, fontSize = 10.sp, lineHeight = 16.sp
+            )
+            Text("سجل البحث والذاكرة محفوظان على هذا الجهاز فقط ولا تتم مزامنتهما بين الأجهزة.", color = KMuted, fontSize = 9.sp)
+            if (feedback.isNotBlank()) {
+                Spacer(Modifier.height(5.dp))
+                Text(feedback, color = Color(0xFFFFB55E), fontSize = 9.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    KoraxDataEngine.clearSearchHistory()
+                    memory = KoraxDataEngine.memorySummary()
+                }) {
+                    Text("مسح سجل البحث", color = KMuted, fontSize = 10.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    enabled = !refreshing,
+                    onClick = { scope.launch { refreshStatus() } }
+                ) {
+                    if (refreshing) CircularProgressIndicator(Modifier.size(14.dp), color = KLime, strokeWidth = 2.dp)
+                    else Text("تحديث الحالة", color = KLime, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MoreRow(title: String, detail: String, icon: String, click: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable(onClick = click), shape = RoundedCornerShape(15.dp),
