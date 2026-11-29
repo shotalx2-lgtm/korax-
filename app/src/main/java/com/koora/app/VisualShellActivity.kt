@@ -223,6 +223,7 @@ private class LocalComments(context: Context) {
 
 @Composable
 private fun KoraxApp() {
+    val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf("news") }
     var matchLiveRequested by rememberSaveable { mutableStateOf(false) }
     var matchDate by rememberSaveable { mutableStateOf(todayIso()) }
@@ -257,7 +258,12 @@ private fun KoraxApp() {
                 "fantasy" -> FantasyScreen()
                 "favorites" -> StateCard("المفضلة", "تابع أنديتك ولاعبيك لإضافتهم هنا. مزامنة المفضلة بين الأجهزة تحتاج حسابًا سحابيًا.", "♡")
                 "notifications" -> StateCard("الإشعارات", "ستظهر هنا تنبيهات المباريات والأخبار والفانتازي بعد تفعيل خدمة الإشعارات.", "♧")
-                else -> MoreScreen({ tab = "news" }, { tab = "favorites" }, { tab = "notifications" })
+                else -> MoreScreen(
+                    { tab = "news" },
+                    { tab = "favorites" },
+                    { tab = "notifications" },
+                    { context.startActivity(Intent(context, MainActivity::class.java)) }
+                )
             }
         }
     }
@@ -819,11 +825,12 @@ private fun AccountCard() {
 }
 
 @Composable
-private fun MoreScreen(home: () -> Unit, favorites: () -> Unit, notifications: () -> Unit) {
+private fun MoreScreen(home: () -> Unit, favorites: () -> Unit, notifications: () -> Unit, explore: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         KoraxHeader("المزيد", "إعدادات وتجربتك في KORAX")
         Column(Modifier.padding(horizontal = 14.dp)) {
             AccountCard()
+            MoreRow("البحث الذكي", "ابحث عن لاعب أو نادي أو منتخب أو دوري وافتح ملفه", "⌕", explore)
             MoreRow("الأخبار", "العودة إلى مركز الأخبار", "⌂", home)
             MoreRow("المفضلة", "الأندية واللاعبون الذين تتابعهم", "♡", favorites)
             MoreRow("الإشعارات", "مركز تنبيهات المباريات والأخبار", "♧", notifications)
