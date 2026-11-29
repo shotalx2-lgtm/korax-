@@ -187,7 +187,7 @@ jobs:
 
       - name: Verify live backend before release build
         id: backend_smoke
-        if: steps.release_config.outputs.ready == 'true' && steps.backend_smoke.outcome == 'success'
+        if: steps.release_config.outputs.ready == 'true'
         env:
           WORKER_URL: ${{ secrets.KOORA_API_BASE_URL }}
         run: |
@@ -243,7 +243,7 @@ jobs:
         run: cp app/build/outputs/apk/release/app-release.apk KORAX-Android.apk
 
       - name: Publish signed APK as a GitHub prerelease
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.release_config.outputs.ready == 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.release_config.outputs.ready == 'true' && steps.backend_smoke.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-release-${{ github.run_number }}
