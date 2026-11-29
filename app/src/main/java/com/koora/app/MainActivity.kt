@@ -207,6 +207,33 @@ private data class FootballRecord(
     val favoriteKey: String get() = "$kind:$id"
 }
 
+private data class LeagueStanding(
+    val rank: String,
+    val teamName: String,
+    val teamImage: String?,
+    val played: String,
+    val won: String,
+    val drawn: String,
+    val lost: String,
+    val goals: String,
+    val points: String
+)
+
+private data class LeagueLeader(
+    val rank: String,
+    val name: String,
+    val teamName: String,
+    val imageUrl: String?,
+    val value: String,
+    val position: String
+)
+
+private data class CompetitionInsights(
+    val standings: List<LeagueStanding> = emptyList(),
+    val scorers: List<LeagueLeader> = emptyList(),
+    val assists: List<LeagueLeader> = emptyList()
+)
+
 private data class FootballData(
     val matches: List<FootballRecord> = emptyList(),
     val teams: List<FootballRecord> = emptyList(),
@@ -274,6 +301,58 @@ private class KooraRepository {
                 parseRecord(json, kind)
             }
         }.distinctBy { it.favoriteKey }
+    }
+
+    suspend fun competitionInsights(slug: String): CompetitionInsights = withContext(Dispatchers.IO) {
+        if (!configured) return@withContext CompetitionInsights()
+        val encoded = URLEncoder.encode(slug, "UTF-8")
+        try {
+            val standingsResponse = request("$baseUrl/api/competitions/$encoded") as? JSONObject
+            val standingsData = standingsResponse?.optJSONObject("data")
+            val table = standingsData?.optJSONArray("table") ?: JSONArray()
+            val standings = (0 until table.length()).mapNotNull { index ->
+                val row = table.optJSONObject(index) ?: return@mapNotNull null
+                val team = row.optJSONObject("team")
+                val teamName = team?.optString("name").orEmpty().ifBlank { row.optString("name") }
+                if (teamName.isBlank()) return@mapNotNull null
+                LeagueStanding(
+                    rank = row.optString("position", row.optString("rank", (index + 1).toString())),
+                    teamName = teamName,
+                    teamImage = team?.optString("imageUrl")?.takeIf { it.startsWith("https://") },
+                    played = row.optString("played"),
+                    won = row.optString("won"),
+                    drawn = row.optString("drawn"),
+                    lost = row.optString("lost"),
+                    goals = row.optString("goalsFor").ifBlank { "—" } + ":" + row.optString("goalsAgainst").ifBlank { "—" },
+                    points = row.optString("points")
+                )
+            }
+            suspend fun readLeaders(stat: String): List<LeagueLeader> {
+                val response = request("$baseUrl/api/competitions/$encoded/topscorers?stat=$stat&per_page=50") as? JSONObject
+                val rows = response?.optJSONArray("data") ?: JSONArray()
+                return (0 until rows.length()).mapNotNull { index ->
+                    val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                    val name = row.optString("name")
+                    if (name.isBlank()) return@mapNotNull null
+                    val team = row.optJSONObject("team")
+                    LeagueLeader(
+                        rank = row.optString("rank", (index + 1).toString()),
+                        name = name,
+                        teamName = team?.optString("name").orEmpty(),
+                        imageUrl = row.optString("imageUrl").takeIf { it.startsWith("https://") },
+                        value = row.optString("value", "0"),
+                        position = row.optString("position")
+                    )
+                }
+            }
+            CompetitionInsights(
+                standings = standings,
+                scorers = readLeaders("goals"),
+                assists = readLeaders("assists")
+            )
+        } catch (_: Exception) {
+            CompetitionInsights()
+        }
     }
 
     suspend fun detail(kind: String, id: String): FootballRecord? = withContext(Dispatchers.IO) {
