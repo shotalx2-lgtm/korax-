@@ -1,0 +1,79 @@
+name: KORAX Debug APK
+
+on:
+  push:
+    branches:
+      - 'feature/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Test and build installable APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KOORA_API_BASE_URL: ${{ secrets.KOORA_API_BASE_URL || 'https://korax-sports-proxy.shotalx2.workers.dev' }}
+    steps:
+      - name: Checkout KORAX
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test football data worker
+        working-directory: worker
+        run: |
+          npm run check
+          npm test
+
+      - name: Check live API health
+        run: |
+          set -euo pipefail
+          echo "Checking KORAX API health..."
+          curl --fail --silent --show-error --retry 3 --retry-delay 2 "$KOORA_API_BASE_URL/" -o /tmp/korax-health.json
+          cat /tmp/korax-health.json
+          node -e "const x=require('/tmp/korax-health.json'); if(x.ok !== true) process.exit(1)"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+
+      - name: Run Android unit tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --stacktrace -PKOORA_API_BASE_URL="$KOORA_API_BASE_URL"
+
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          file "$APK"
+          unzip -t "$APK" >/dev/null
+          sha256sum "$APK"
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KORAX-debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
