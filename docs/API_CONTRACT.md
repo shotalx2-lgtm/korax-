@@ -1,6 +1,10 @@
 # KORAX backend API contract
 
-The Android client talks only to the KORAX HTTPS backend. The current public-source integration requires no third-party API keys. Set `KOORA_API_BASE_URL` to the deployed Worker origin; this is an endpoint address, not an API key.
+The Android client talks only to the KORAX HTTPS backend. The Worker keeps upstream requests and provider integration away from the APK.
+
+## Verification status
+
+This document describes the intended response contract of the Worker, not a statement that every route is currently deployed or live-verified. Unit tests use mocked provider payloads. The routes using SportScore `/api/v1/search/` and `/api/v1/fixtures/` require special live verification and provider confirmation because they are not listed in the official developer page's main endpoint table. See [Provider integration](PROVIDER_INTEGRATION.md).
 
 ## News
 
