@@ -1109,7 +1109,7 @@ async function route(request, env) {
     }
     if (!slug) return json({ error: "Competition not found" }, 404);
     const payload = await cachedProviderRequest("/api/widget/standings/", { sport: "football", slug }, env, 600);
-    return json({ data: unwrap(payload), source: "sportscore" });
+    return json({ data: normalizeStandingsPayload(payload), source: "sportscore" });
   }
 
   if (path === "/api/teams" || path === "/api/players") {
@@ -1126,13 +1126,26 @@ async function route(request, env) {
   const team = path.match(/^\/api\/teams\/([A-Za-z0-9_-]+)$/);
   if (team) {
     const payload = await cachedProviderRequest("/api/widget/team/", { sport: "football", slug: team[1], limit: 30 }, env, 300);
-    return json({ data: unwrap(payload), source: "sportscore" });
+    const root = unwrap(payload);
+    const candidate = root?.team || root?.participant || root?.club ||
+      ((root?.name || root?.team_name) ? root : null);
+    if (candidate) {
+      const normalized = normalizeTeam(candidate);
+      return json({ data: {
+        ...candidate, ...normalized, id: String(candidate.slug || candidate.id || team[1]),
+        fixtures: root?.fixtures || root?.matches || root?.data || [],
+      }, source: "sportscore" });
+    }
+    return json({ data: root, source: "sportscore" });
   }
 
   const player = path.match(/^\/api\/players\/([A-Za-z0-9_-]+)$/);
   if (player) {
     const payload = await cachedProviderRequest("/api/widget/player/", { sport: "football", slug: player[1] }, env, 300);
-    return json({ data: unwrap(payload), source: "sportscore" });
+    const root = unwrap(payload);
+    const candidate = root?.player || root?.athlete || root;
+    const normalized = normalizePlayer(candidate);
+    return json({ data: { ...candidate, ...normalized, id: String(candidate?.slug || candidate?.id || player[1]) }, source: "sportscore" });
   }
 
   if (path === "/api/transfers") {
