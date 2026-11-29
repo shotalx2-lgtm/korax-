@@ -512,10 +512,21 @@ private class KooraRepository {
             )
         }.take(40)
 
-        val linkedTeam = json.optJSONObject("team")
-        val linkedTeamId = linkedTeam?.optString("id").orEmpty()
-        val linkedTeamName = linkedTeam?.optString("name").orEmpty()
-        val linkedTeamImage = linkedTeam?.optString("image_path")?.takeIf { it.startsWith("https://") }
+        val linkedTeam = json.optJSONObject("team") ?: json.optJSONObject("club")
+            ?: json.optJSONArray("teams")?.let { teams ->
+                (0 until teams.length())
+                    .mapNotNull { teams.optJSONObject(it) }
+                    .firstOrNull { it.optBoolean("active", false) }
+                    ?: teams.optJSONObject(0)
+            }
+        val linkedTeamId = linkedTeam?.optString("slug")
+            ?.ifBlank { linkedTeam.optString("id") }.orEmpty()
+        val linkedTeamName = linkedTeam?.optString("name")
+            ?.ifBlank { linkedTeam.optString("short_name") }.orEmpty()
+            .ifBlank { json.optString("team", json.optString("team_name", "")) }
+        val linkedTeamImage = linkedTeam?.let {
+            it.optString("imageUrl").ifBlank { it.optString("image_path") }
+        }?.takeIf { it.startsWith("https://") }
 
         val statsArray = json.optJSONArray("statistics") ?: JSONArray()
         val statistics = (0 until statsArray.length()).mapNotNull { i ->
