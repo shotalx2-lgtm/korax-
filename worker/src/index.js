@@ -93,15 +93,30 @@ function normalizeScores(scores, homeId, awayId, stateName) {
 
 function normalizeEvent(event) {
   const type = nestedName(event?.type) || event?.type_name || event?.name || "حدث";
-  const player = nestedName(event?.player) || event?.player_name || "";
-  const team = nestedName(event?.participant) || nestedName(event?.team);
+  const playerValue = event?.player;
+  const playerObject = playerValue && typeof playerValue === "object" ? playerValue : {};
+  const player = nestedName(playerValue) || event?.player_name || "";
+  const assistValue = event?.assist_player || event?.assist || event?.assister;
+  const assistObject = assistValue && typeof assistValue === "object" ? assistValue : {};
+  const assistName = nestedName(assistValue) || event?.assist_player_name || event?.assist_name || "";
+  const teamValue = event?.participant || event?.team;
+  const teamObject = teamValue && typeof teamValue === "object" ? teamValue : {};
+  const team = nestedName(teamValue);
+  const secureImage = (...values) => values.find((value) =>
+    typeof value === "string" && /^https:\/\//i.test(value)
+  ) || "";
   return {
     minute: event?.minute ?? event?.extra_minute ?? event?.sort_order ?? "",
     type_name: type,
-    player_id: event?.player?.id ?? event?.player_id ?? null,
+    player_id: playerObject?.id ?? event?.player_id ?? null,
     player_name: player,
-    team_id: event?.participant?.id ?? event?.team?.id ?? event?.participant_id ?? event?.team_id ?? null,
+    player_image_url: secureImage(playerObject?.image_path, playerObject?.imageUrl, event?.player_image_url),
+    assist_player_id: assistObject?.id ?? event?.assist_player_id ?? null,
+    assist_player_name: assistName,
+    assist_player_image_url: secureImage(assistObject?.image_path, assistObject?.imageUrl, event?.assist_player_image_url),
+    team_id: teamObject?.id ?? event?.participant?.id ?? event?.team?.id ?? event?.participant_id ?? event?.team_id ?? null,
     team: team ? { name: team } : null,
+    team_image_url: secureImage(teamObject?.image_path, teamObject?.logoUrl, event?.team_image_url),
     detail: event?.addition || event?.info || event?.result || "",
   };
 }
@@ -1434,6 +1449,6 @@ export default {
 
 export {
   fantasyPosition, numericStat, calculateSeasonFantasyPoints, htmlText,
-  classifyNewsCategory, parseRssFeed, normalizeFixture, isLiveFixture,
+  classifyNewsCategory, parseRssFeed, normalizeEvent, normalizeFixture, isLiveFixture,
   shouldRetryProviderStatus, normalizeFootballQuery, mergeFootballSearchResults,
 };
