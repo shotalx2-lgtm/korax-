@@ -615,18 +615,7 @@ private fun TransfersScreen() {
             shown.isEmpty() -> StateCard("بيانات الانتقالات غير متاحة", "SportScore لا يوفر حاليًا مسارًا موثقًا للانتقالات المؤكدة. تابع أخبار الانتقالات في قسم الأخبار؛ لن نعرض صفقات غير مؤكدة كأنها رسمية.", "⇄")
             else -> LazyColumn(contentPadding = PaddingValues(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown, key = { it.id }) { item ->
-                    Card(
-                        Modifier.fillMaxWidth().clickable {
-                            context.startActivity(
-                                Intent(context, MainActivity::class.java)
-                                    .putExtra(KORAX_EXTRA_DETAIL_KIND, "match")
-                                    .putExtra(KORAX_EXTRA_DETAIL_ID, match.id)
-                            )
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = KCard),
-                        border = BorderStroke(1.dp, KBorder)
-                    ) {
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = KCard), border = BorderStroke(1.dp, KBorder)) {
                         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.width(78.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (item.fromLogo.isNotBlank()) coil.compose.AsyncImage(model = item.fromLogo, contentDescription = item.from, modifier = Modifier.size(27.dp))
@@ -683,7 +672,18 @@ private fun MatchesScreen(initialLive: Boolean, selectedDate: String) {
             matches.isEmpty() -> StateCard(if (live) "لا توجد مباريات مباشرة" else "لا توجد مباريات اليوم", "لم تصل بيانات لهذا الاختيار من المصدر المتصل.", "📅")
             else -> LazyColumn(contentPadding = PaddingValues(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(matches, key = { it.id }) { match ->
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = KCard), border = BorderStroke(1.dp, KBorder)) {
+                    Card(
+                        Modifier.fillMaxWidth().clickable {
+                            context.startActivity(
+                                Intent(context, MainActivity::class.java)
+                                    .putExtra(KORAX_EXTRA_DETAIL_KIND, "match")
+                                    .putExtra(KORAX_EXTRA_DETAIL_ID, match.id)
+                            )
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = KCard),
+                        border = BorderStroke(1.dp, KBorder)
+                    ) {
                         Column(Modifier.padding(11.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(match.league.ifBlank { "بطولة" }, color = KLime, fontSize = 10.sp, modifier = Modifier.weight(1f))
