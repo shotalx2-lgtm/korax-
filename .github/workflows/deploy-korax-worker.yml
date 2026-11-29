@@ -33,51 +33,26 @@ jobs:
           npm run check
           npm test
 
-      - name: Resolve Cloudflare account
-        id: account
+      - name: Validate Cloudflare deployment credentials
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           if [ -z "$CF_API_TOKEN" ]; then
-            echo "::error::Missing GitHub Actions secret CLOUDFLARE_API_TOKEN. Add a Cloudflare API token with Workers Scripts edit permission."
+            echo "::error::Missing GitHub Actions secret CLOUDFLARE_API_TOKEN."
             exit 1
           fi
-
-          if [ -n "$CF_ACCOUNT_ID" ]; then
-            echo "account_id=$CF_ACCOUNT_ID" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          response="$(curl --fail --silent --show-error \
-            -H "Authorization: Bearer $CF_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            https://api.cloudflare.com/client/v4/accounts)"
-          account_id="$(printf '%s' "$response" | node -e '
-            let raw = "";
-            process.stdin.on("data", chunk => raw += chunk);
-            process.stdin.on("end", () => {
-              const body = JSON.parse(raw);
-              if (!body.success) throw new Error("Cloudflare account lookup failed");
-              const accounts = body.result || [];
-              if (accounts.length !== 1) {
-                throw new Error("Found " + accounts.length + " Cloudflare accounts. Set CLOUDFLARE_ACCOUNT_ID in GitHub Actions secrets.");
-              }
-              process.stdout.write(accounts[0].id);
-            });
-          ')"
-          if [ -z "$account_id" ]; then
-            echo "::error::Could not determine the Cloudflare account ID."
+          if [ -z "$CF_ACCOUNT_ID" ]; then
+            echo "::error::Missing GitHub Actions secret CLOUDFLARE_ACCOUNT_ID. Add the Cloudflare Account ID for the account hosting korax-sports-proxy."
             exit 1
           fi
-          echo "account_id=$account_id" >> "$GITHUB_OUTPUT"
 
       - name: Deploy production Worker
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ steps.account.outputs.account_id }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: worker
           command: deploy
 
