@@ -381,3 +381,46 @@ test("competition top scorers route returns normalized goal and assist leader re
     restoreCache();
   }
 });
+
+
+test("competition endpoint exposes normalized league standings with real team crests", async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreCache = installCache();
+  let requestedUrl = "";
+  globalThis.fetch = async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({
+      data: {
+        standings: [{
+          name: "Regular season",
+          table: [{
+            position: 1,
+            team: {
+              slug: "liverpool", name: "Liverpool",
+              image_path: "https://images.example/liverpool.png",
+            },
+            played: 12, won: 9, drawn: 2, lost: 1,
+            goals_for: 27, goals_against: 10, goal_difference: 17, points: 29,
+          }],
+        }],
+      },
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://korax.test/api/competitions/premier-league"), {});
+    assert.equal(response.status, 200);
+    assert.match(requestedUrl, /sportscore\.com\/api\/widget\/standings\//);
+    const body = await response.json();
+    assert.equal(body.data.table.length, 1);
+    const row = body.data.table[0];
+    assert.equal(row.position, "1");
+    assert.equal(row.team.name, "Liverpool");
+    assert.equal(row.team.imageUrl, "https://images.example/liverpool.png");
+    assert.equal(row.played, "12");
+    assert.equal(row.goalDifference, "17");
+    assert.equal(row.points, "29");
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreCache();
+  }
+});
