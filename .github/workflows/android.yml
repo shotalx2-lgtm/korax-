@@ -1,43 +1,58 @@
-name: KORAX Android build
+name: KORAX Android verification and release
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - feature/korax-sportscore-rss-integration
   pull_request:
-    branches: [ main ]
+    branches:
+      - main
+      - feature/korax-sportscore-rss-integration
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: korax-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
       - name: Test football data worker
         working-directory: worker
         run: |
           npm run check
           npm test
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
+
       - name: Configure and validate Firebase Android app
         env:
           FIREBASE_CONFIG_JSON_B64: ${{ secrets.FIREBASE_CONFIG_JSON_B64 }}
@@ -46,7 +61,7 @@ jobs:
           rm -f app/google-services.json
           if [ -z "$FIREBASE_CONFIG_JSON_B64" ]; then
             echo "FIREBASE_CONFIG_VALID=false" >> "$GITHUB_ENV"
-            echo "Firebase config not supplied; Firebase sign-in and cloud sync will be disabled in this build."
+            echo "Firebase config not supplied; release distribution is blocked."
             exit 0
           fi
 
@@ -97,17 +112,18 @@ jobs:
               Path("app/google-services.json").write_text(candidate, encoding="utf-8")
               sys.exit(0)
 
-          raise SystemExit("Secret must be valid base64 or raw google-services JSON for project kora-x-c5e62, package com.koora.app, with a Web OAuth client.")
+          raise SystemExit("Secret must contain valid Firebase config for project kora-x-c5e62, package com.koora.app, with a Web OAuth client.")
           PY
           then
             rm -f app/google-services.json
             echo "FIREBASE_CONFIG_VALID=false" >> "$GITHUB_ENV"
-            echo "::warning::Firebase configuration is malformed or incomplete. Firebase features are disabled for this build."
+            echo "::warning::Firebase configuration is malformed or incomplete. Release distribution is blocked."
             exit 0
           fi
 
           echo "FIREBASE_CONFIG_VALID=true" >> "$GITHUB_ENV"
           echo "Validated Firebase config for KORAX Android and Google OAuth."
+
       - name: Configure Android release signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -115,6 +131,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'korax-release' }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/korax-release.jks"
             echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/korax-release.jks" >> "$GITHUB_ENV"
@@ -123,64 +140,78 @@ jobs:
             echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "Stable Android release signing key configured."
           else
-            echo "Stable Android release signing key not supplied."
+            echo "Stable Android release signing key not supplied; release distribution is blocked."
           fi
+
       - name: Validate release integration configuration
         id: release_config
         env:
           KOORA_API_BASE_URL: ${{ secrets.KOORA_API_BASE_URL }}
-          FIREBASE_CONFIG_JSON_B64: ${{ secrets.FIREBASE_CONFIG_JSON_B64 }}
+          FIREBASE_CONFIG_VALID: ${{ env.FIREBASE_CONFIG_VALID }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           ready=true
           if [ -z "$KOORA_API_BASE_URL" ] || [[ "$KOORA_API_BASE_URL" != https://* ]]; then
-            echo "Release APK blocked: configure KOORA_API_BASE_URL with the deployed Cloudflare Worker HTTPS URL."
+            echo "Release distribution blocked: set KOORA_API_BASE_URL to the deployed Cloudflare Worker HTTPS origin."
             ready=false
           fi
           if [ "$FIREBASE_CONFIG_VALID" != "true" ]; then
-            echo "Release APK blocked: a valid Firebase JSON for com.koora.app with Web OAuth is required for Google sign-in and cloud fantasy sync."
+            echo "Release distribution blocked: a valid Firebase config with Web OAuth is required."
             ready=false
           fi
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "Release APK blocked: configure all Android release signing secrets."
+            echo "Release distribution blocked: configure the stable Android upload key secrets."
             ready=false
           fi
           echo "ready=$ready" >> "$GITHUB_OUTPUT"
+
       - name: Run Android unit tests
         run: gradle :app:testDebugUnitTest --stacktrace
-      - name: Build optimized release APK
+
+      - name: Build debug variant for CI verification only
+        run: gradle :app:assembleDebug --stacktrace -PKOORA_API_BASE_URL="${{ secrets.KOORA_API_BASE_URL }}"
+
+      - name: Build optimized signed release APK
+        if: steps.release_config.outputs.ready == 'true'
         run: gradle :app:assembleRelease --stacktrace -PKOORA_API_BASE_URL="${{ secrets.KOORA_API_BASE_URL }}"
-      - name: Print Android signing fingerprints for Firebase setup
-        run: gradle :app:signingReport --console=plain
-      - name: Prepare public APK asset
+
+      - name: Verify release APK signature
         if: steps.release_config.outputs.ready == 'true'
         run: |
-          cp app/build/outputs/apk/release/app-release.apk KORAX-Android.apk
-          file KORAX-Android.apk
-      - name: Publish optimized APK as a GitHub prerelease
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          apksigner verify --verbose --print-certs "$APK"
+          file "$APK"
+
+      - name: Prepare signed release APK asset
+        if: steps.release_config.outputs.ready == 'true'
+        run: cp app/build/outputs/apk/release/app-release.apk KORAX-Android.apk
+
+      - name: Publish signed APK as a GitHub prerelease
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.release_config.outputs.ready == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-release-${{ github.run_number }}
-          name: KORAX Android optimized build ${{ github.run_number }}
+          name: KORAX Android release candidate ${{ github.run_number }}
           body: |
-            Optimized KORAX Android APK.
-            R8 code shrinking and Android resource shrinking are enabled.
-            App features and dependencies are retained; only unused code/resources are removed.
-            This CI build is signed with the Android debug certificate for installable testing.
-            It is not a production signing key.
+            Signed KORAX Android release candidate.
+            This artifact was produced only after release configuration and signature checks.
+            It is still subject to the closed-beta and production-readiness gates in docs/RELEASE_READINESS.md.
           prerelease: true
           draft: false
           make_latest: false
           files: KORAX-Android.apk
-      - name: Upload APK workflow artifact
+
+      - name: Upload signed APK workflow artifact
         if: steps.release_config.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: KORAX-optimized-apk
+          name: KORAX-signed-release-candidate
           path: KORAX-Android.apk
           if-no-files-found: error
           retention-days: 14
