@@ -1,31 +1,56 @@
-# Release readiness checklist
+# KORAX production readiness
 
-The current repository is an integration build, not yet a production release.
+**Status: NOT READY FOR PUBLIC RELEASE. Do not distribute a new APK yet.**
 
-## Data source integration
-- [x] Connect public SportScore REST endpoints without an API key.
-- [x] Aggregate multiple Arabic and international publisher RSS feeds without a news API key.
-- [x] Add clickable SportScore attribution to the matches screen.
-- [x] Cache upstream responses at the edge.
-- [ ] Deploy the Cloudflare Worker and set `KOORA_API_BASE_URL` in the Android release build.
-- [ ] Verify all required league slugs and real response fields against live SportScore data.
-- [ ] Confirm commercial use and attribution terms with SportScore.
-- [ ] Verify each RSS feed's uptime, freshness, article image availability and publisher reuse terms.
+This checklist distinguishes implemented code from live verification. A checked item must be supported by a passing test or an inspected production result, not merely by source code existing in the repository.
 
-## Product completeness
-- [ ] SportScore does not expose a complete squad endpoint; a complete 15-player fantasy market still needs a full player-data source.
-- [ ] Implement matchweek deadlines, event-based round scoring, captain multipliers, auto-substitutions, transfer limits and round locking.
-- [ ] Add confirmed transfers from a provider that supplies transfer records.
-- [ ] Implement cloud league rankings, friend requests, multiplayer leagues and chat if they remain in scope.
-- [ ] Finish push notifications and notification backend setup.
-- [ ] Configure Firebase project, Email/Password and Google providers, Google OAuth client and Firestore rules for the actual Android app.
+## Backend and live provider verification
 
-## Release and quality
-- [ ] Configure a production upload key and Play App Signing; never commit keystores or secrets.
-- [ ] Run Android unit tests and release APK build after the latest integration commit.
-- [ ] Test news/match endpoints from the deployed Worker, including RSS image availability and provider rate limits.
-- [ ] Install and test on physical Android devices and different screen sizes.
-- [ ] Run accessibility, security, privacy and backend load tests.
-- [ ] Add privacy policy, terms, data deletion/contact channel and Play Data Safety declarations.
+- [x] Implement a Cloudflare Worker adapter for SportScore endpoints without embedding provider credentials in the APK.
+- [x] Implement publisher RSS aggregation for Arabic and English feeds, with feed-supplied image extraction, deduplication and source/article links.
+- [x] Add unit tests for response normalization, RSS parsing, unified search, standings and scorer payload handling.
+- [ ] Add the GitHub Actions secret `CLOUDFLARE_API_TOKEN` with Cloudflare Workers Scripts edit permission.
+- [ ] Set `CLOUDFLARE_ACCOUNT_ID` if the token can access more than one Cloudflare account.
+- [ ] Deploy the Worker to `https://korax-sports-proxy.shotalx2.workers.dev` and pass the production smoke-test workflow.
+- [ ] Verify live `/health`, `/api/news`, `/api/matches?date=`, `/api/matches?live=1`, `/api/search`, player/team details, competition standings, goals and assists.
+- [ ] Verify the actual response schemas, competition slugs, image URLs, feed freshness, partial-feed failure behavior and provider rate limits against real responses.
+- [ ] Verify the provider's current attribution, commercial-use and caching terms before public launch.
 
-A successful CI APK build is only a build artifact. It does not prove production readiness, live data coverage, million-user capacity or Play Store signing.
+**Important:** automated Worker tests currently use mocked provider responses. They are useful regression tests but do not confirm that the external provider is responding or returning the tested shape today.
+
+## Android and account services
+
+- [x] Native Android Kotlin/Compose application and separate discovery/search activity exist.
+- [x] Firebase Auth integration code and Google sign-in flow exist in the Android source.
+- [ ] Add a valid Firebase configuration for project `kora-x-c5e62` and package `com.koora.app` to GitHub Actions.
+- [ ] Verify Google OAuth client IDs, enabled sign-in providers, SHA fingerprints, Firestore rules and account lifecycle on real devices.
+- [ ] Set `KOORA_API_BASE_URL` to the verified Worker HTTPS origin in GitHub Actions.
+- [ ] Integrate entity search into the primary navigation/search experience rather than leaving it only under More.
+- [ ] Implement and test cloud persistence, access control and synchronization for user profiles, favorites, fantasy squads, preferences and comments before describing those features as account-backed.
+- [ ] Implement Firebase Cloud Messaging delivery, device-token lifecycle, notification preferences, deep links and notification sound/channel behavior.
+- [ ] Finish accessibility, Arabic/RTL, screen-size, process-death, offline/error/retry and lower-end-device QA.
+
+## Fantasy, transfers and content integrity
+
+- [x] Expose an explicitly limited player catalogue derived from available goals/assists leaderboards.
+- [x] Return an explicit unavailable state for transfers instead of inventing transfer records.
+- [ ] Obtain a complete and licensed player/position/team data source for the 15-player market.
+- [ ] Implement the authoritative server-side game engine: gameweek deadlines/locking, transfers and limits, event-based scoring, captain multipliers, auto-substitutions, chips, league standings and audit history.
+- [ ] Implement authenticated public/private leagues, invitations, friend relationships, head-to-head, ranking and chat features if they remain in product scope.
+- [ ] Connect confirmed transfers from a provider that explicitly supports them, or remove the transfers feature from the public release.
+- [ ] Review rights and attribution for every provider logo, player image, publisher feed and article thumbnail. Feed availability is not a redistribution licence.
+
+## Security, operations and scale
+
+- [ ] Configure production Android upload signing and Play App Signing. Keep all signing materials outside the repository.
+- [ ] Add privacy policy, terms, data deletion/contact routes, consent handling and accurate Play Data Safety disclosures.
+- [ ] Add structured server logging, error tracking, request IDs, alerting, uptime monitoring, rate limiting/abuse controls and operational dashboards.
+- [ ] Define database/cache architecture, retention, backups, restoration tests, migrations and incident recovery for user-generated and fantasy data.
+- [ ] Run dependency/security scans, secret scans, authorization tests and an independent security review.
+- [ ] Run load tests for expected peak concurrent traffic and provider quotas. Establish numeric capacity targets and SLOs before making any scale claim.
+- [ ] Run physical-device regression tests on supported Android versions and screen sizes, including slow networks and intermittent connectivity.
+- [ ] Complete a staged closed beta, resolve all critical/high defects, and verify crash-free sessions and server error rates before public rollout.
+
+## Release rule
+
+Do not label KORAX “100% complete”, “zero errors” or “ready for millions of users” until every applicable gate above has been completed and the evidence is reviewed. A successful GitHub Actions build or a debug APK alone does not establish production readiness.
