@@ -615,7 +615,18 @@ private fun TransfersScreen() {
             shown.isEmpty() -> StateCard("بيانات الانتقالات غير متاحة", "SportScore لا يوفر حاليًا مسارًا موثقًا للانتقالات المؤكدة. تابع أخبار الانتقالات في قسم الأخبار؛ لن نعرض صفقات غير مؤكدة كأنها رسمية.", "⇄")
             else -> LazyColumn(contentPadding = PaddingValues(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown, key = { it.id }) { item ->
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = KCard), border = BorderStroke(1.dp, KBorder)) {
+                    Card(
+                        Modifier.fillMaxWidth().clickable {
+                            context.startActivity(
+                                Intent(context, MainActivity::class.java)
+                                    .putExtra(KORAX_EXTRA_DETAIL_KIND, "match")
+                                    .putExtra(KORAX_EXTRA_DETAIL_ID, match.id)
+                            )
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = KCard),
+                        border = BorderStroke(1.dp, KBorder)
+                    ) {
                         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.width(78.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (item.fromLogo.isNotBlank()) coil.compose.AsyncImage(model = item.fromLogo, contentDescription = item.from, modifier = Modifier.size(27.dp))
@@ -647,6 +658,7 @@ private fun TransfersScreen() {
 
 @Composable
 private fun MatchesScreen(initialLive: Boolean, selectedDate: String) {
+    val context = LocalContext.current
     var live by rememberSaveable { mutableStateOf(initialLive) }
     var matches by remember { mutableStateOf<List<MatchItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }

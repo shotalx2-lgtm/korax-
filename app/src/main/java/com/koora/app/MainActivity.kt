@@ -103,6 +103,8 @@ import java.util.Locale
 
 const val KORAX_EXTRA_OPEN_SEARCH = "com.koora.app.extra.OPEN_SEARCH"
 const val KORAX_EXTRA_OPEN_FAVORITES = "com.koora.app.extra.OPEN_FAVORITES"
+const val KORAX_EXTRA_DETAIL_KIND = "com.koora.app.extra.DETAIL_KIND"
+const val KORAX_EXTRA_DETAIL_ID = "com.koora.app.extra.DETAIL_ID"
 const val KORAX_EXTRA_SEARCH_QUERY = "com.koora.app.extra.SEARCH_QUERY"
 
 private val Ink = Color(0xFF090B10)
@@ -121,7 +123,13 @@ class MainActivity : ComponentActivity() {
         val initialQuery = intent.getStringExtra(KORAX_EXTRA_SEARCH_QUERY).orEmpty()
         val openSearch = intent.getBooleanExtra(KORAX_EXTRA_OPEN_SEARCH, false)
         val openFavorites = intent.getBooleanExtra(KORAX_EXTRA_OPEN_FAVORITES, false)
-        setContent { KooraTheme { KooraApp(applicationContext, initialQuery, openSearch, openFavorites) } }
+        val detailKind = intent.getStringExtra(KORAX_EXTRA_DETAIL_KIND).orEmpty()
+        val detailId = intent.getStringExtra(KORAX_EXTRA_DETAIL_ID).orEmpty()
+        setContent {
+            KooraTheme {
+                KooraApp(applicationContext, initialQuery, openSearch, openFavorites, detailKind, detailId)
+            }
+        }
     }
 }
 
@@ -591,7 +599,14 @@ private class LocalStore(context: Context) {
 }
 
 @Composable
-private fun KooraApp(context: Context, initialQuery: String, openSearch: Boolean, openFavorites: Boolean) {
+private fun KooraApp(
+    context: Context,
+    initialQuery: String,
+    openSearch: Boolean,
+    openFavorites: Boolean,
+    initialDetailKind: String,
+    initialDetailId: String
+) {
     val nav = rememberNavController()
     val store = remember { LocalStore(context) }
     val repository = remember { KooraRepository() }
@@ -609,6 +624,14 @@ private fun KooraApp(context: Context, initialQuery: String, openSearch: Boolean
 
     LaunchedEffect(openFavorites) {
         if (openFavorites) nav.navigate("favorites") { launchSingleTop = true }
+    }
+
+    LaunchedEffect(initialDetailKind, initialDetailId) {
+        if (initialDetailKind.isNotBlank() && initialDetailId.isNotBlank()) {
+            nav.navigate("detail/${Uri.encode(initialDetailKind)}/${Uri.encode(initialDetailId)}") {
+                launchSingleTop = true
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
