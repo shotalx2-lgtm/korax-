@@ -39,6 +39,8 @@ The response includes a cleaned title and short plain-text summary, original art
 - `GET /api/matches/{slug}`
 - `GET /api/competitions`
 - `GET /api/competitions/{slug}` (standings)
+- `GET /api/competitions/{slug}/topscorers?stat=goals|assists` (competition goal and assist leaders)
+- `GET /api/search?q=name` (unified player, team, national-team and competition search)
 - `GET /api/teams?search=name`, `GET /api/teams/{slug}`
 - `GET /api/players?search=name`, `GET /api/players/{slug}`
 - `GET /api/fantasy/players` (leaderboard-only catalogue)
