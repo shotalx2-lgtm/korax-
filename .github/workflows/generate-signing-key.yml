@@ -1,32 +1,50 @@
 name: KORAX Generate Release Signing Key
 
 on:
-  push:
-    branches: [ feature/korax-sportscore-rss-integration ]
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type GENERATE_KEY_ONCE only when creating the permanent KORAX upload key for the first time
+        required: true
+        type: choice
+        options:
+          - CANCEL
+          - GENERATE_KEY_ONCE
 
 permissions:
   contents: read
 
 jobs:
   generate-signing-key:
+    if: inputs.confirmation == 'GENERATE_KEY_ONCE'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Validate signing password secrets
+      - name: Validate signing password secrets and prevent accidental key rotation
         env:
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXISTING_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
+          set -euo pipefail
           if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Add ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD in Settings > Secrets and variables > Actions, then run this workflow again."
+            echo "::error::Add ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD in GitHub Actions secrets first."
+            exit 1
+          fi
+          if [ "${#STORE_PASSWORD}" -lt 16 ] || [ "${#KEY_PASSWORD}" -lt 16 ]; then
+            echo "::error::Use passwords with at least 16 characters."
             exit 1
           fi
           if [ "$STORE_PASSWORD" = "$KEY_PASSWORD" ]; then
-            echo "::error::Use two different passwords for the keystore and key."
+            echo "::error::Use different passwords for the keystore and private key."
+            exit 1
+          fi
+          if [ -n "$EXISTING_KEYSTORE" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 already exists. Do not generate a replacement key; rotating it can make future app updates impossible."
             exit 1
           fi
 
-      - name: Generate stable Android release keystore
+      - name: Generate the first stable Android upload key
         env:
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -34,35 +52,47 @@ jobs:
           set -euo pipefail
           mkdir -p signing-output
           keytool -genkeypair -v \
-            -keystore signing-output/korax-release.jks \
+            -keystore "$RUNNER_TEMP/korax-release.jks" \
             -storetype JKS \
             -storepass:env STORE_PASSWORD \
             -alias korax-release \
-            -keyalg RSA -keysize 2048 -validity 10000 \
+            -keyalg RSA -keysize 3072 -validity 10000 \
             -keypass:env KEY_PASSWORD \
             -dname "CN=KORAX, OU=Android, O=KORAX, L=Unknown, ST=Unknown, C=EG"
           keytool -list -v \
-            -keystore signing-output/korax-release.jks \
+            -keystore "$RUNNER_TEMP/korax-release.jks" \
             -storepass:env STORE_PASSWORD \
             -alias korax-release > signing-output/certificate-fingerprints.txt
+
+          openssl enc -aes-256-cbc -pbkdf2 -salt \
+            -in "$RUNNER_TEMP/korax-release.jks" \
+            -out signing-output/korax-release.jks.enc \
+            -pass env:STORE_PASSWORD
+          rm -f "$RUNNER_TEMP/korax-release.jks"
+
           cat > signing-output/SETUP.txt <<'EOF'
-          KORAX release signing key
+          KORAX permanent Android upload key — encrypted export
+
+          This workflow ran only after a manual confirmation. Download the encrypted file and decrypt it on a trusted personal computer. Do not share it.
+
+          1. Decrypt with OpenSSL using the exact ANDROID_KEYSTORE_PASSWORD you entered in GitHub Secrets:
+             openssl enc -d -aes-256-cbc -pbkdf2 -in korax-release.jks.enc -out korax-release.jks
+          2. Convert the decrypted JKS to one-line base64:
+             Linux/macOS: base64 -w 0 korax-release.jks > korax-release.base64
+             macOS alternative: base64 < korax-release.jks | tr -d '\n' > korax-release.base64
+          3. Add the contents of korax-release.base64 as GitHub Actions secret ANDROID_KEYSTORE_BASE64.
+          4. Keep ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD private.
+          5. Back up korax-release.jks and its passwords in a secure password manager/offline backup.
+          6. Delete temporary plaintext JKS/base64 copies from shared devices after secure backup.
+
           Alias: korax-release
-          GitHub repository secrets required:
-          - ANDROID_KEYSTORE_PASSWORD: the keystore password you created in GitHub Secrets
-          - ANDROID_KEY_PASSWORD: the private key password you created in GitHub Secrets
-          - ANDROID_KEY_ALIAS: korax-release
-          - ANDROID_KEYSTORE_BASE64: base64-encode korax-release.jks locally before adding it as a GitHub secret
-          IMPORTANT: Keep korax-release.jks and its passwords backed up securely.
-          Never commit this keystore or its passwords to the repository.
+          IMPORTANT: Never generate another upload key after setting ANDROID_KEYSTORE_BASE64. Losing the permanent key may prevent users from installing future updates signed with the same identity.
           EOF
 
-      - name: Upload signing materials (private workflow artifact)
+      - name: Upload encrypted signing export only
         uses: actions/upload-artifact@v4
         with:
-          name: KORAX-encrypted-signing-keystore
+          name: KORAX-encrypted-signing-export
           path: signing-output/
           if-no-files-found: error
           retention-days: 1
-
-# Trigger a fresh run after repository secrets are configured.
