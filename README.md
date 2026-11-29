@@ -11,9 +11,9 @@ KORAX is a native Android application built with Kotlin and Jetpack Compose. Thi
 
 ## Current app behavior
 
-The app contains news, match lists, an unavailable-transfers state, a locally managed fantasy experience, Firebase email/Google authentication code, a local comments store, and a separate football discovery activity for player/team/national-team/competition search and entity details. The separate discovery activity is currently opened from the More area; the news toolbar search filters news rather than acting as the global entity search.
+The app contains news, match lists, an explicitly unavailable-transfers state, Firebase email/Google authentication, a local-first fantasy experience with optional per-user Firestore squad persistence after sign-in, local comments, and a separate football discovery activity for player/team/national-team/competition search and entity details. The separate discovery activity is currently opened from the More area; the news toolbar search filters news rather than acting as the global entity search.
 
-These implemented screens are not all cloud-backed services. Local comments and local fantasy state do not synchronize between devices. An authentication UI or Firebase SDK dependency alone does not prove that user profiles, fantasy squads, leagues, rankings, comments, or preferences are persisted securely in the cloud.
+Not all app state is cloud-backed. Comments remain local to the device; fantasy cloud persistence is limited to the signed-in user's squad document and must be verified against the deployed Firestore rules. User profiles, favorites, shared leagues, rankings, chat and other multi-user features are not established as production cloud services merely because Firebase Auth and Firestore SDKs are included.
 
 ## Backend routes
 
