@@ -621,7 +621,7 @@ function numericStat(details, ...names) {
   const wanted = names.map((name) => name.toLowerCase().replace(/[^a-z]/g, ""));
   const item = Array.isArray(details) ? details.find((entry) =>
     wanted.includes(nestedName(entry?.type).toLowerCase().replace(/[^a-z]/g, ""))) : null;
-  const raw = item?.value ?? item?.total ?? 0;
+  const raw = item?.value ?? item?.data?.value ?? item?.statistic ?? item?.total ?? 0;
   if (typeof raw === "number") return raw;
   if (typeof raw === "string") return Number(raw) || 0;
   if (raw && typeof raw === "object") return Number(raw.total ?? raw.all?.count ?? raw.count ?? raw.value) || 0;
@@ -812,6 +812,16 @@ function searchEntitySlug(item) {
 
 function collectSearchEntities(value, hint = "", output = [], depth = 0) {
   if (depth > 6 || value === null || value === undefined) return output;
+  const groupKinds = {
+    players: "player", player: "player",
+    teams: "team", team: "team", clubs: "team", club: "team",
+    national_teams: "national_team", nationalteams: "national_team",
+    countries: "national_team",
+    competitions: "competition", competition: "competition",
+    leagues: "competition", league: "competition",
+    tournaments: "competition", tournament: "competition",
+  };
+  const wrapperKeys = new Set(["results", "items", "data", "search", "entities", "groups"]);
   if (Array.isArray(value)) {
     for (const item of value) {
       if (!item || typeof item !== "object") continue;
@@ -819,28 +829,28 @@ function collectSearchEntities(value, hint = "", output = [], depth = 0) {
       const name = nestedName(item) || item.title || item.label || item.display_name || "";
       if (kind && name) output.push({ item, kind });
       for (const [key, child] of Object.entries(item)) {
-        if (child && typeof child === "object" && (Array.isArray(child) || depth < 3)) {
-          collectSearchEntities(child, key, output, depth + 1);
+        const normalizedKey = key.toLowerCase().replace(/[\\s-]+/g, "_");
+        if (groupKinds[normalizedKey] && child && typeof child === "object") {
+          collectSearchEntities(child, groupKinds[normalizedKey], output, depth + 1);
         }
       }
     }
     return output;
   }
   if (typeof value !== "object") return output;
-  const groupKeys = [
-    "players", "player", "teams", "team", "clubs", "competitions", "competition",
-    "leagues", "league", "tournaments", "tournament", "national_teams", "nationalTeams",
-    "countries", "country", "results", "items", "data", "search", "entities",
-  ];
-  let foundGroup = false;
-  for (const key of groupKeys) {
-    const child = value[key];
-    if (child && typeof child === "object") {
-      foundGroup = true;
-      collectSearchEntities(child, key, output, depth + 1);
+  let followedGroup = false;
+  for (const [key, child] of Object.entries(value)) {
+    if (!child || typeof child !== "object") continue;
+    const normalizedKey = key.toLowerCase().replace(/[\\s-]+/g, "_");
+    if (groupKinds[normalizedKey]) {
+      followedGroup = true;
+      collectSearchEntities(child, groupKinds[normalizedKey], output, depth + 1);
+    } else if (wrapperKeys.has(normalizedKey)) {
+      followedGroup = true;
+      collectSearchEntities(child, hint, output, depth + 1);
     }
   }
-  if (!foundGroup) {
+  if (!followedGroup) {
     const kind = searchEntityKind(value, hint);
     const name = nestedName(value) || value.title || value.label || value.display_name || "";
     if (kind && name) output.push({ item: value, kind });
