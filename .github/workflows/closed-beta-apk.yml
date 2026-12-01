@@ -1,0 +1,185 @@
+name: KORAX Closed Beta APK
+
+on:
+  push:
+    branches:
+      - feature/korax-sportscore-rss-integration
+    paths:
+      - ".github/workflows/closed-beta-apk.yml"
+      - "app/**"
+      - "worker/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: korax-closed-beta-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Verify backend and build signed closed-beta APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      KORAX_API_BASE_URL: ${{ secrets.KOORA_API_BASE_URL || 'https://korax-sports-proxy.shotalx2.workers.dev' }}
+    steps:
+      - name: Checkout KORAX
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test Worker source
+        working-directory: worker
+        run: |
+          npm run check
+          npm test
+
+      - name: Verify the deployed KORAX Worker
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const base = process.env.KORAX_API_BASE_URL.replace(/\/+$/, "");
+          async function get(path) {
+            const response = await fetch(base + path, {
+              headers: { accept: "application/json" },
+              signal: AbortSignal.timeout(20000),
+            });
+            const raw = await response.text();
+            let body;
+            try { body = JSON.parse(raw); }
+            catch { throw new Error(path + " did not return JSON (HTTP " + response.status + ")"); }
+            if (!response.ok) throw new Error(path + " returned HTTP " + response.status);
+            return body;
+          }
+          const health = await get("/health");
+          if (health.ok !== true || health.provider !== "SportScore") {
+            throw new Error("KORAX Worker health/provider check failed: " + JSON.stringify(health));
+          }
+          const news = await get("/api/news?per_page=10");
+          if (!Array.isArray(news.data) || news.data.length === 0) {
+            throw new Error("News endpoint returned no article data");
+          }
+          const live = await get("/api/matches?live=1");
+          if (!Array.isArray(live.data)) throw new Error("Live matches endpoint is invalid");
+          const date = new Date().toISOString().slice(0, 10);
+          const fixtures = await get("/api/matches?date=" + date);
+          if (!Array.isArray(fixtures.data)) throw new Error("Fixtures endpoint is invalid");
+          console.log(JSON.stringify({
+            apiBase: base,
+            health: health.ok,
+            provider: health.provider,
+            rssFeedsAvailable: news.feedsAvailable ?? null,
+            newsItems: news.data.length,
+            liveMatches: live.data.length,
+            fixtures: fixtures.data.length
+          }, null, 2));
+          NODE
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+
+      - name: Configure optional Firebase sign-in
+        env:
+          FIREBASE_CONFIG_JSON_B64: ${{ secrets.FIREBASE_CONFIG_JSON_B64 }}
+        run: |
+          set -euo pipefail
+          rm -f app/google-services.json
+          if [ -z "$FIREBASE_CONFIG_JSON_B64" ]; then
+            echo "Firebase sign-in remains disabled for this no-login closed-test build."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import base64, json, os
+          from pathlib import Path
+          value = os.environ["FIREBASE_CONFIG_JSON_B64"]
+          compact = "".join(value.split())
+          candidates = []
+          try:
+              candidates.append(base64.b64decode(compact, validate=True).decode("utf-8"))
+          except Exception:
+              pass
+          candidates.append(value)
+          for candidate in candidates:
+              try:
+                  data = json.loads(candidate)
+              except Exception:
+                  continue
+              info = data.get("project_info", {})
+              clients = data.get("client", [])
+              packages = [
+                  x.get("client_info", {}).get("android_client_info", {}).get("package_name")
+                  for x in clients if isinstance(x, dict)
+              ]
+              if info.get("project_id") == "kora-x-c5e62" and "com.koora.app" in packages:
+                  Path("app/google-services.json").write_text(candidate, encoding="utf-8")
+                  print("Validated optional KORAX Firebase config.")
+                  raise SystemExit(0)
+          print("Optional Firebase config was not valid; continuing with login disabled.")
+          PY
+
+      - name: Configure stable Android signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'korax-release' }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Missing ANDROID_KEYSTORE_BASE64"; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Missing ANDROID_KEYSTORE_PASSWORD"; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::Missing ANDROID_KEY_ALIAS"; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::Missing ANDROID_KEY_PASSWORD"; exit 1; }
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/korax-release.jks"
+          test -s "$RUNNER_TEMP/korax-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/korax-release.jks" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          keytool -list -keystore "$RUNNER_TEMP/korax-release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "Stable release signing key validated."
+
+      - name: Run Android unit tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Build signed closed-beta APK
+        run: gradle :app:assembleRelease --stacktrace -PKOORA_API_BASE_URL="$KORAX_API_BASE_URL"
+
+      - name: Verify APK package and signature
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          apksigner verify --verbose --print-certs "$APK"
+          aapt dump badging "$APK" | grep -F "package: name='com.koora.app'"
+          mkdir -p release-output
+          cp "$APK" release-output/KORAX-Closed-Beta.apk
+          sha256sum release-output/KORAX-Closed-Beta.apk | tee release-output/SHA256SUMS.txt
+
+      - name: Upload private closed-beta APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KORAX-Closed-Beta-APK
+          path: release-output/*
+          if-no-files-found: error
+          retention-days: 14
