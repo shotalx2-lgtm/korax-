@@ -226,7 +226,7 @@ private suspend fun loadMatches(live: Boolean, selectedDate: String): List<Match
         val homeGoals = hs?.takeUnless { it == JSONObject.NULL }?.toString()?.toIntOrNull()
         val awayGoals = ascore?.takeUnless { it == JSONObject.NULL }?.toString()?.toIntOrNull()
         val score = if (homeGoals != null && awayGoals != null) "$homeGoals - $awayGoals" else "VS"
-        MatchItem(x.optString("id", i.toString()), home, away,
+        MatchItem(x.optString("id").ifBlank { x.optString("slug") }, home, away,
             h?.https("crest").orEmpty().ifBlank { h?.https("logoUrl").orEmpty() },
             a?.https("crest").orEmpty().ifBlank { a?.https("logoUrl").orEmpty() },
             score, x.optString("status", "غير متاحة"), x.optString("startTime"),

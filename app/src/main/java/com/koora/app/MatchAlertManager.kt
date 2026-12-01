@@ -105,10 +105,19 @@ internal class MatchAlertManager(context: Context) {
 
     /** First valid poll seeds state; later polls alert only on positive score deltas. */
     fun process(current: List<MatchScoreSnapshot>): List<MatchScoreAlert> {
+        // Empty responses can be temporary; never erase the last known score baseline.
+        if (current.isEmpty()) return emptyList()
+
         val previous = readSnapshots()
         val seeded = prefs.getBoolean("snapshot_seeded", false)
         val alerts = if (seeded && goalAlertsEnabled()) MatchAlertDetector.detect(previous, current) else emptyList()
-        writeSnapshots(current.distinctBy { it.id })
+
+        // Keep fixtures that disappear briefly from a live response.
+        val merged = previous.toMutableMap()
+        current.distinctBy { it.id }.forEach { snapshot ->
+            if (snapshot.id.isNotBlank()) merged[snapshot.id] = snapshot
+        }
+        writeSnapshots(merged.values.toList())
         prefs.edit().putBoolean("snapshot_seeded", true).apply()
         return alerts
     }
