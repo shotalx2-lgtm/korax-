@@ -170,8 +170,8 @@ jobs:
           set -euo pipefail
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          apksigner verify --verbose --print-certs "$APK"
-          aapt dump badging "$APK" | grep -F "package: name='com.koora.app'"
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK"
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "package: name='com.koora.app'"
           mkdir -p release-output
           cp "$APK" release-output/KORAX-Closed-Beta.apk
           sha256sum release-output/KORAX-Closed-Beta.apk | tee release-output/SHA256SUMS.txt
