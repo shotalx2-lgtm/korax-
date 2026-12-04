@@ -139,7 +139,7 @@ main{padding-bottom:76px}.page{display:none}.page.active{display:block}.hero{pad
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
 const API="https://hwrsjmdcivdluztnhpxo.supabase.co/functions/v1/korax-api";
 const API_HEADERS={accept:"application/json",apikey:"sb_publishable_qGcLhGeCxVU5MvFVQ2YlPQ_XKGS42QW"};
-const STATE={page:"home",news:[],matches:[],leagues:[],teams:[],players:[],newsCat:"all",matchState:"all",matchLeague:"all",teamType:"all",favorites:readStorage("korax-favorites",[]),favoriteItems:readStorage("korax-favorite-items",{}),teamOffset:0,teamHasMore:false,teamLoading:false,playerOffset:0,playerHasMore:false,playerLoading:false,playerCatalogueLoaded:false,quizIndex:0,quizScore:0,quizStreak:0,quizAnswered:false};
+const STATE={page:"home",news:[],matches:[],leagues:[],teams:[],players:[],newsCat:"all",matchState:"all",matchLeague:"all",teamType:"all",leagueOffset:0,leagueHasMore:false,leagueLoading:false,favorites:readStorage("korax-favorites",[]),favoriteItems:readStorage("korax-favorite-items",{}),teamOffset:0,teamHasMore:false,teamLoading:false,playerOffset:0,playerHasMore:false,playerLoading:false,playerCatalogueLoaded:false,quizIndex:0,quizScore:0,quizStreak:0,quizAnswered:false};
 function readStorage(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
 function saveStorage(){try{localStorage.setItem("korax-favorites",JSON.stringify(STATE.favorites));localStorage.setItem("korax-favorite-items",JSON.stringify(STATE.favoriteItems))}catch{} $("#favoriteCount").textContent=STATE.favorites.length;$("#favoriteButtonCount").textContent=STATE.favorites.length;$("#favoriteCount").parentElement.parentElement.title="المفضلة محفوظة على هذا الجهاز فقط"}
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -203,8 +203,55 @@ async function loadMatches(){const date=$("#matchDate").value||localDate();$("#a
 $("#matchDate").value=localDate();$("#refreshMatches").onclick=loadMatches;$("#matchDate").onchange=loadMatches;$("#matchFilters").onclick=e=>{const b=e.target.closest("[data-match-state]");if(!b)return;STATE.matchState=b.dataset.matchState;$$("[data-match-state]").forEach(x=>x.classList.toggle("active",x===b));renderMatches()};$("#matchLeagues").onclick=e=>{const b=e.target.closest("[data-match-league]");if(!b)return;STATE.matchLeague=b.dataset.matchLeague;renderMatches()};
 function entityKey(item){return String(item.slug||item.url_slug||item.competition_slug||item.team_slug||item.player_slug||item.id||"")}
 function renderEntityCard(item,type){const rawName=item.name||item.title||item.common_name||"اسم غير متاح";const name=type==="team"?arabicTeam(rawName):type==="league"?arabicLeague(rawName):rawName;const id=entityKey(item);const logo=item.imageUrl||item.image_path||item.logoUrl||item.logo||"";const sub=item.country||item.country_name||item.position_name||item.competitionName||item.type||item.kind||"";const key=type+":"+id;const active=STATE.favorites.includes(key);return '<article class="entity-card" data-entity-type="'+type+'" data-entity-id="'+esc(id)+'" data-entity-name="'+esc(name)+'" data-entity-image="'+esc(logo)+'" data-entity-country="'+esc(sub)+'">'+logoImage(logo,name)+'<span class="entity-copy"><strong>'+esc(name)+'</strong><small>'+esc(sub)+'</small></span><button class="fav '+(active?"on":"") +'" data-favorite="'+esc(key)+'" aria-label="إضافة للمفضلة">☆</button></article>'}
-function renderLeagues(){const items=STATE.leagues;$("#leagueCount").textContent=items.length;$("#allLeagues").innerHTML=items.map(x=>renderEntityCard(x,"league")).join("")||'<div class="empty">لم يعثر المصدر على بطولات مطابقة.</div>';$("#homeLeagues").innerHTML=items.slice(0,8).map(x=>renderEntityCard(x,"league")).join("")||'<div class="empty">لا توجد بطولات متاحة الآن.</div>'}
-async function loadLeagues(query){$("#allLeagues").innerHTML='<div class="skeleton">جاري البحث في البطولات...</div>';try{const d=await api("/api/competitions"+(query?"?search="+encodeURIComponent(query):""));STATE.leagues=Array.isArray(d.data)?d.data:[];renderLeagues()}catch(e){$("#allLeagues").innerHTML='<div class="error">'+esc(e.message)+'</div>'}}
+function uniqueEntities(items){
+  const seen=new Set();
+  return (items||[]).filter(item=>{
+    const name=String(item.name||item.title||item.providerName||"").toLowerCase().replace(/\\s+/g," ").trim();
+    const key=name||entityKey(item);
+    if(!key||seen.has(key))return false;
+    seen.add(key);return true;
+  });
+}
+function renderLeagues(){
+  const items=STATE.leagues;
+  $("#leagueCount").textContent=items.length;
+  $("#allLeagues").innerHTML=(items.map(x=>renderEntityCard(x,"league")).join("")||'<div class="empty">لم يعثر المصدر على بطولات مطابقة.</div>')+(STATE.leagueHasMore?'<div class="catalog-more"><button class="secondary" id="moreLeagues">تحميل المزيد من الدوريات والبطولات</button></div>':"");
+  $("#homeLeagues").innerHTML=items.slice(0,8).map(x=>renderEntityCard(x,"league")).join("")||'<div class="empty">لا توجد بطولات متاحة الآن.</div>';
+}
+async function loadLeagues(query){
+  if(STATE.leagueLoading)return;
+  STATE.leagueLoading=true;
+  $("#allLeagues").innerHTML='<div class="skeleton">جاري تحميل دليل الدوريات والبطولات...</div>';
+  try{
+    if(query){
+      const d=await api("/api/competitions?search="+encodeURIComponent(query));
+      STATE.leagues=uniqueEntities(Array.isArray(d.data)?d.data:[]);
+      STATE.leagueHasMore=false;STATE.leagueOffset=0;renderLeagues();return;
+    }
+    const [main,catalogue]=await Promise.all([
+      api("/api/competitions"),
+      api("/api/entities/catalogue?types=league,tournament&per_page=40&offset=0").catch(()=>({data:[],meta:{hasMore:false}}))
+    ]);
+    STATE.leagues=uniqueEntities([...(Array.isArray(main.data)?main.data:[]),...(Array.isArray(catalogue.data)?catalogue.data:[])]);
+    STATE.leagueHasMore=Boolean(catalogue.meta?.hasMore);
+    STATE.leagueOffset=Array.isArray(catalogue.data)?catalogue.data.length:0;
+    renderLeagues();
+  }catch(e){$("#allLeagues").innerHTML='<div class="error">'+esc(e.message)+'</div>'}
+  finally{STATE.leagueLoading=false}
+}
+async function loadMoreLeagues(){
+  if(STATE.leagueLoading||!STATE.leagueHasMore)return;
+  STATE.leagueLoading=true;
+  const button=$("#moreLeagues");if(button)button.disabled=true;
+  try{
+    const d=await api("/api/entities/catalogue?types=league,tournament&per_page=40&offset="+STATE.leagueOffset);
+    const rows=Array.isArray(d.data)?d.data:[];
+    STATE.leagues=uniqueEntities(STATE.leagues.concat(rows));
+    STATE.leagueOffset+=rows.length;STATE.leagueHasMore=Boolean(d.meta?.hasMore);renderLeagues();
+  }catch(e){const btn=$("#moreLeagues");if(btn){btn.disabled=false;btn.textContent="تعذر التحميل — حاول مرة أخرى"}}
+  finally{STATE.leagueLoading=false}
+}
+$("#allLeagues").addEventListener("click",e=>{if(e.target.closest("#moreLeagues"))loadMoreLeagues()});
 $("#leagueSearchBtn").onclick=()=>loadLeagues($("#leagueSearch").value.trim());$("#leagueSearch").onkeydown=e=>{if(e.key==="Enter")loadLeagues($("#leagueSearch").value.trim())};$("#resetLeagues").onclick=()=>{$("#leagueSearch").value="";loadLeagues()};$("#leagueQuickSearch").onclick=e=>{const b=e.target.closest("[data-league-query]");if(!b)return;$("#leagueSearch").value=b.textContent.trim();loadLeagues(b.dataset.leagueQuery)};
 function teamKind(item){return item.koraxKind||item.kind||item.type||"club"}
 function teamCatalogButton(){return STATE.teamHasMore?'<div class="catalog-more"><button class="secondary" id="moreClubs">تحميل المزيد من الأندية والمنتخبات</button></div>':""}
