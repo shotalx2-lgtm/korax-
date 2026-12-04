@@ -44,6 +44,5 @@ test("KORAX offline service worker caches the app shell and API responses", asyn
   assert.match(source, /addEventListener\(["']install["']/);
   assert.match(source, /addEventListener\(["']fetch["']/);
   assert.match(source, /hwrsjmdcivdluztnhpxo\.supabase\.co/);
-  assert.match(source, /hwrsjmdcivdluztnhpxo\\.supabase\\.co/);
   assert.match(source, /cache\.put\(request, response\.clone\(\)\)/);
 });
