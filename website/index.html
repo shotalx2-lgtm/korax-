@@ -110,7 +110,7 @@ main{padding-bottom:76px}.page{display:none}.page.active{display:block}.hero{pad
 
   <section class="page" id="clubs">
     <div class="page-head"><h1>الأندية والمنتخبات</h1><p>ابحث بالاسم لعرض الشعار والملف المتاح وبيانات الفريق.</p></div>
-    <div class="toolbar"><input class="field" id="clubSearch" placeholder="اسم النادي أو المنتخب..."><button class="primary" id="clubSearchBtn">بحث</button></div>
+    <div class="toolbar"><input class="field" id="clubSearch" placeholder="اسم النادي أو المنتخب..."><button class="primary" id="clubSearchBtn">بحث</button><button class="secondary" id="resetClubs">دليل الأندية كاملًا</button></div>
     <div class="chips" id="clubQuickSearch"><button class="chip" data-team-query="Al Ahly">الأهلي</button><button class="chip" data-team-query="Zamalek">الزمالك</button><button class="chip" data-team-query="Pyramids">بيراميدز</button><button class="chip" data-team-query="Real Madrid">ريال مدريد</button><button class="chip" data-team-query="Barcelona">برشلونة</button><button class="chip" data-team-query="Liverpool">ليفربول</button><button class="chip" data-team-query="Manchester City">مانشستر سيتي</button><button class="chip" data-team-query="Al Hilal">الهلال</button><button class="chip" data-team-query="Egypt national team">منتخب مصر</button></div>
     <div class="chips" id="teamTypeFilters" style="margin:13px 0"><button class="chip active" data-team-type="all">الكل</button><button class="chip" data-team-type="club">الأندية</button><button class="chip" data-team-type="national">المنتخبات</button></div>
     <div class="entity-grid" id="allClubs"><div class="empty">اكتب اسم النادي أو اختر أحد الاقتراحات للبحث في المصدر.</div></div>
@@ -118,7 +118,7 @@ main{padding-bottom:76px}.page{display:none}.page.active{display:block}.hero{pad
 
   <section class="page" id="players">
     <div class="page-head"><h1>ملفات اللاعبين</h1><p>ابحث عن لاعب لعرض صورته وبياناته وإحصاءاته المتاحة.</p></div>
-    <div class="toolbar"><input class="field" id="playerSearch" placeholder="اسم اللاعب..."><button class="primary" id="playerSearchBtn">بحث</button></div>
+    <div class="toolbar"><input class="field" id="playerSearch" placeholder="اسم اللاعب..."><button class="primary" id="playerSearchBtn">بحث</button><button class="secondary" id="resetPlayers">دليل اللاعبين كاملًا</button></div>
     <div class="chips" id="playerQuickSearch"><button class="chip" data-player-query="Mohamed Salah">محمد صلاح</button><button class="chip" data-player-query="Lionel Messi">ليونيل ميسي</button><button class="chip" data-player-query="Cristiano Ronaldo">كريستيانو رونالدو</button><button class="chip" data-player-query="Erling Haaland">هالاند</button><button class="chip" data-player-query="Kylian Mbappe">مبابي</button><button class="chip" data-player-query="Omar Marmoush">عمر مرموش</button></div>
     <div class="entity-grid" id="allPlayers" style="margin-top:14px"><div class="empty">اكتب اسم اللاعب أو اختر أحد الاقتراحات.</div></div>
   </section>
@@ -196,7 +196,7 @@ async function searchTeams(query){
   try{const d=await api("/api/teams?search="+encodeURIComponent(query.trim()));renderTeams(Array.isArray(d.data)?d.data:[])}
   catch(e){$("#allClubs").innerHTML='<div class="error">'+esc(e.message)+'</div>'}
 }
-$("#clubSearchBtn").onclick=()=>searchTeams($("#clubSearch").value);$("#clubSearch").onkeydown=e=>{if(e.key==="Enter")searchTeams($("#clubSearch").value)};$("#clubQuickSearch").onclick=e=>{const b=e.target.closest("[data-team-query]");if(!b)return;$("#clubSearch").value=b.textContent;searchTeams(b.dataset.teamQuery)};$("#teamTypeFilters").onclick=e=>{const b=e.target.closest("[data-team-type]");if(!b)return;STATE.teamType=b.dataset.teamType;$$("[data-team-type]").forEach(x=>x.classList.toggle("active",x===b));renderTeams(STATE.teams)};
+$("#clubSearchBtn").onclick=()=>searchTeams($("#clubSearch").value);$("#resetClubs").onclick=()=>{$("#clubSearch").value="";loadTeamCatalogue(true)};$("#clubSearch").onkeydown=e=>{if(e.key==="Enter")searchTeams($("#clubSearch").value)};$("#clubQuickSearch").onclick=e=>{const b=e.target.closest("[data-team-query]");if(!b)return;$("#clubSearch").value=b.textContent;searchTeams(b.dataset.teamQuery)};$("#teamTypeFilters").onclick=e=>{const b=e.target.closest("[data-team-type]");if(!b)return;STATE.teamType=b.dataset.teamType;$$("[data-team-type]").forEach(x=>x.classList.toggle("active",x===b));renderTeams(STATE.teams)};
 function playerCatalogButton(){return STATE.playerHasMore?'<div class="catalog-more"><button class="secondary" id="morePlayers">تحميل المزيد من اللاعبين</button></div>':""}
 function renderPlayers(items,append=false){
   if(append)STATE.players=STATE.players.concat(items);else STATE.players=items;
@@ -224,7 +224,7 @@ async function searchPlayers(query){
   try{const d=await api("/api/players?search="+encodeURIComponent(query.trim()));STATE.playerCatalogueLoaded=false;renderPlayers(Array.isArray(d.data)?d.data:[])}
   catch(e){$("#allPlayers").innerHTML='<div class="error">'+esc(e.message)+'</div>'}
 }
-$("#playerSearchBtn").onclick=()=>searchPlayers($("#playerSearch").value);$("#playerSearch").onkeydown=e=>{if(e.key==="Enter")searchPlayers($("#playerSearch").value)};$("#playerQuickSearch").onclick=e=>{const b=e.target.closest("[data-player-query]");if(!b)return;$("#playerSearch").value=b.textContent;searchPlayers(b.dataset.playerQuery)};
+$("#playerSearchBtn").onclick=()=>searchPlayers($("#playerSearch").value);$("#resetPlayers").onclick=()=>{$("#playerSearch").value="";STATE.playerCatalogueLoaded=false;loadPlayerCatalogue(true)};$("#playerSearch").onkeydown=e=>{if(e.key==="Enter")searchPlayers($("#playerSearch").value)};$("#playerQuickSearch").onclick=e=>{const b=e.target.closest("[data-player-query]");if(!b)return;$("#playerSearch").value=b.textContent;searchPlayers(b.dataset.playerQuery)};
 function renderFavorites(){
   const items=STATE.favorites.map(key=>{
     const parts=key.split(":");const kind=parts.shift();const item=STATE.favoriteItems[key]||{id:parts.join(":"),name:parts.join(":")};
