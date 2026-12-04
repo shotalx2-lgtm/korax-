@@ -67,28 +67,19 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: sb_publishable_qGcLhGeCxVU5MvFVQ2YlPQ_XKGS42QW
         run: |
           set -euo pipefail
-          headers="$(curl --silent --show-error --dump-header - --output /dev/null --max-time 20 \
-            --request OPTIONS "$COMMENTS_API" \
-            --header "Origin: https://korax-preview.example" \
-            --header "Access-Control-Request-Method: POST" \
-            --header "Access-Control-Request-Headers: apikey,content-type")"
+          headers="$(curl --silent --show-error --dump-header - --output /dev/null --max-time 20 --request OPTIONS "$COMMENTS_API" --header "Origin: https://korax-preview.example" --header "Access-Control-Request-Method: POST" --header "Access-Control-Request-Headers: apikey,content-type")"
           printf '%s\n' "$headers"
           printf '%s' "$headers" | grep -qi '^access-control-allow-origin:'
           printf '%s' "$headers" | grep -qi 'access-control-allow-methods:.*POST'
           printf '%s' "$headers" | grep -qi 'access-control-allow-headers:.*content-type, apikey'
-          curl --silent --show-error --fail --max-time 25 \
-            --request POST "$COMMENTS_API" \
-            --header "Origin: https://korax-preview.example" \
-            --header "apikey: $SUPABASE_PUBLISHABLE_KEY" \
-            --header "Content-Type: application/json" \
-            --data '{"action":"list","article_url":"https://example.com/korax-validation"}' | node -e '
-              let raw = "";
-              process.stdin.on("data", chunk => raw += chunk);
-              process.stdin.on("end", () => {
-                const value = JSON.parse(raw);
-                if (!Array.isArray(value.comments)) {
-                  throw new Error("Unexpected comments read response: " + raw);
-                }
-                console.log("News comments preflight and read checks passed.");
-              });
-            '
+          curl --silent --show-error --fail --max-time 25 --request POST "$COMMENTS_API" --header "Origin: https://korax-preview.example" --header "apikey: $SUPABASE_PUBLISHABLE_KEY" --header "Content-Type: application/json" --data '{"action":"list","article_url":"https://example.com/korax-validation"}' | node -e '
+            let raw = "";
+            process.stdin.on("data", chunk => raw += chunk);
+            process.stdin.on("end", () => {
+              const value = JSON.parse(raw);
+              if (!Array.isArray(value.comments)) {
+                throw new Error("Unexpected comments read response: " + raw);
+              }
+              console.log("News comments preflight and read checks passed.");
+            });
+          '
