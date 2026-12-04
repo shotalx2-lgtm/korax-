@@ -49,12 +49,12 @@ test("KORAX offline service worker caches the app shell and API responses", asyn
 
 test("KORAX news comments use the existing guarded comments service", async () => {
   const html = await readFile(new URL("index.html", website), "utf8");
-  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/gi)];
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
   const app = scripts[0]?.[1] || "";
   assert.match(html, /data-news-comments/);
-  assert.match(app, /functions\\/v1\\/korax-comments/);
-  assert.match(app, /action:\\s*"list"/);
-  assert.match(app, /action:\\s*"submit"/);
-  assert.match(app, /installation_id:\\s*INSTALLATION_ID/);
-  assert.match(app, /korax-display-name/);
+  assert.ok(app.includes("functions/v1/korax-comments"));
+  assert.ok(app.includes('action:"list"'));
+  assert.ok(app.includes('action:"submit"'));
+  assert.ok(app.includes("installation_id:INSTALLATION_ID"));
+  assert.ok(app.includes("korax-display-name"));
 });
