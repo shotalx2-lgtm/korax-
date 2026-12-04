@@ -7,7 +7,7 @@ const website = new URL("../../website/", import.meta.url);
 
 test("KORAX website inline application script has valid JavaScript syntax", async () => {
   const html = await readFile(new URL("index.html", website), "utf8");
-  const scripts = [...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/gi)];
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
   assert.equal(scripts.length, 1, "expected one main application script");
   assert.doesNotThrow(() => new Script(scripts[0][1], { filename: "website/index.html" }));
   for (const route of ["/api/news", "/api/matches", "/api/competitions", "/api/teams", "/api/players"]) {
@@ -26,7 +26,7 @@ test("KORAX website PWA manifest is valid and declares an app icon", async () =>
   assert.equal(manifest.display, "standalone");
   assert.ok(manifest.icons.some(icon => icon.src === "/icon.svg"));
   const icon = await readFile(new URL("icon.svg", website), "utf8");
-  assert.match(icon, /<svg[\\s>]/);
+  assert.match(icon, /<svg[\s>]/);
 });
 
 test("KORAX offline service worker has valid JavaScript syntax", async () => {
