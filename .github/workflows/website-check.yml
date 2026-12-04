@@ -72,15 +72,15 @@ jobs:
             --header "Origin: https://korax-preview.example" \
             --header "Access-Control-Request-Method: POST" \
             --header "Access-Control-Request-Headers: apikey,content-type")"
-          printf '%s\\n' "$headers"
+          printf '%s\n' "$headers"
           printf '%s' "$headers" | grep -qi '^access-control-allow-origin:'
           printf '%s' "$headers" | grep -qi 'access-control-allow-methods:.*POST'
           printf '%s' "$headers" | grep -qi 'access-control-allow-headers:.*content-type, apikey'
-          curl --silent --show-error --fail --max-time 25 \\
-            --request POST "$COMMENTS_API" \\
-            --header "Origin: https://korax-preview.example" \\
-            --header "apikey: $SUPABASE_PUBLISHABLE_KEY" \\
-            --header "Content-Type: application/json" \\
+          curl --silent --show-error --fail --max-time 25 \
+            --request POST "$COMMENTS_API" \
+            --header "Origin: https://korax-preview.example" \
+            --header "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+            --header "Content-Type: application/json" \
             --data '{"action":"list","article_url":"https://example.com/korax-validation"}' | node -e '
               let raw = "";
               process.stdin.on("data", chunk => raw += chunk);
