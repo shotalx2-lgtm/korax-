@@ -34,3 +34,30 @@ jobs:
       - name: Validate Cloudflare Worker and static assets
         working-directory: worker
         run: npx --yes wrangler@4.171.0 deploy --dry-run --config wrangler.toml
+      - name: Verify browser access to the existing KORAX API
+        env:
+          KORAX_API: https://hwrsjmdcivdluztnhpxo.supabase.co/functions/v1/korax-api
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_qGcLhGeCxVU5MvFVQ2YlPQ_XKGS42QW
+        run: |
+          set -euo pipefail
+          headers="$(curl --silent --show-error --dump-header - --output /dev/null --max-time 20 \
+            --request OPTIONS "$KORAX_API/health" \
+            --header "Origin: https://korax-preview.example" \
+            --header "Access-Control-Request-Method: GET" \
+            --header "Access-Control-Request-Headers: apikey")"
+          printf '%s\n' "$headers"
+          printf '%s' "$headers" | grep -qi '^access-control-allow-origin:'
+          printf '%s' "$headers" | grep -qi 'access-control-allow-headers:.*apikey'
+          curl --silent --show-error --fail --max-time 25 \
+            --header "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+            "$KORAX_API/health" | node -e '
+              let raw = "";
+              process.stdin.on("data", chunk => raw += chunk);
+              process.stdin.on("end", () => {
+                const value = JSON.parse(raw);
+                if (value.ok !== true || value.service !== "KORAX API") {
+                  throw new Error("Unexpected KORAX API health response: " + raw);
+                }
+                console.log("Browser API preflight and health checks passed.");
+              });
+            '
