@@ -1,9 +1,8 @@
 "use strict";
-const CACHE_NAME = "korax-web-v2";
+const CACHE_NAME = "korax-web-v3";
 const API_ORIGIN = "https://hwrsjmdcivdluztnhpxo.supabase.co";
 const API_PREFIX = "/functions/v1/korax-api/api/";
 const APP_SHELL = ["/", "/index.html", "/site.webmanifest", "/icon.svg"];
-const MAX_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
@@ -20,28 +19,6 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-async function storeApiResponse(url, response) {
-  const headers = new Headers(response.headers);
-  headers.delete("vary");
-  headers.set("x-korax-cached-at", String(Date.now()));
-  const copy = new Response(response.clone().body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
-  const cache = await caches.open(CACHE_NAME);
-  await cache.put(new Request(url), copy);
-}
-
-async function cachedApiResponse(url) {
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(new Request(url));
-  if (!cached) return null;
-  const cachedAt = Number(cached.headers.get("x-korax-cached-at") || 0);
-  if (!cachedAt || Date.now() - cachedAt > MAX_STALE_MS) return null;
-  return cached;
-}
-
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -56,13 +33,15 @@ self.addEventListener("fetch", (event) => {
       try {
         const response = await fetch(request);
         if (response.ok) {
-          storeApiResponse(url.href, response).catch(() => {});
+          const cache = await caches.open(CACHE_NAME);
+          cache.put(request, response.clone()).catch(() => {});
         }
         return response;
       } catch {
-        const cached = await cachedApiResponse(url.href);
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(request);
         return cached || new Response(JSON.stringify({
-          error: "لا يوجد اتصال بالإنترنت ولم تتوفر نسخة حديثة محفوظة من هذه البيانات",
+          error: "لا يوجد اتصال بالإنترنت ولم تتوفر نسخة محفوظة من هذه البيانات",
           offline: true
         }), { status: 503, headers: { "content-type": "application/json; charset=utf-8" } });
       }
@@ -80,7 +59,8 @@ self.addEventListener("fetch", (event) => {
         }
         return response;
       } catch {
-        const cached = await caches.match(request);
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(request);
         return cached || new Response(JSON.stringify({
           error: "لا يوجد اتصال بالإنترنت ولم تتوفر نسخة محفوظة من هذه البيانات",
           offline: true
