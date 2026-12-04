@@ -137,7 +137,8 @@ main{padding-bottom:76px}.page{display:none}.page.active{display:block}.hero{pad
 <script>
 "use strict";
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
-const API="";
+const API="https://hwrsjmdcivdluztnhpxo.supabase.co/functions/v1/korax-api";
+const API_HEADERS={accept:"application/json",apikey:"sb_publishable_qGcLhGeCxVU5MvFVQ2YlPQ_XKGS42QW"};
 const STATE={page:"home",news:[],matches:[],leagues:[],teams:[],players:[],newsCat:"all",matchState:"all",matchLeague:"all",teamType:"all",favorites:readStorage("korax-favorites",[]),quizIndex:0,quizScore:0,quizStreak:0,quizAnswered:false};
 function readStorage(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
 function saveStorage(){try{localStorage.setItem("korax-favorites",JSON.stringify(STATE.favorites))}catch{} $("#favoriteCount").textContent=STATE.favorites.length;$("#favoriteCount").parentElement.parentElement.title="المفضلة محفوظة على هذا الجهاز فقط"}
@@ -145,7 +146,7 @@ function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 function safeUrl(v){if(!v)return"";try{const u=new URL(String(v),location.origin);return u.protocol==="https:"||u.origin===location.origin?u.href:""}catch{return""}}
 function dateLabel(value,withTime=true){if(!value)return"";const d=new Date(value);if(Number.isNaN(d.getTime()))return"";return new Intl.DateTimeFormat("ar-EG",{timeZone:"Africa/Cairo",day:"numeric",month:"short",...(withTime?{hour:"numeric",minute:"2-digit"}:{})}).format(d)}
 function localDate(){const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());const o={};parts.forEach(p=>o[p.type]=p.value);return o.year+"-"+o.month+"-"+o.day}
-function api(path){return fetch(API+path,{headers:{accept:"application/json"}}).then(async r=>{if(!r.ok)throw new Error("الخدمة غير متاحة حالياً ("+r.status+")");return r.json()})}
+function api(path){return fetch(API+path,{headers:API_HEADERS}).then(async r=>{if(!r.ok)throw new Error("الخدمة غير متاحة حالياً ("+r.status+")");return r.json()})}
 function go(page){if(!$("#"+page))return;STATE.page=page;$$(".page").forEach(x=>x.classList.toggle("active",x.id===page));$$("[data-page]").forEach(x=>x.classList.toggle("active",x.dataset.page===page));window.scrollTo({top:0,behavior:"smooth"});if(page==="news"&&!STATE.news.length)loadNews();if(page==="matches"&&!STATE.matches.length)loadMatches();if(page==="leagues"&&!STATE.leagues.length)loadLeagues();if(page==="quiz"&&!$("#quizQuestion").textContent)startQuiz()}
 $$("[data-page]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.page)));$$("[data-go]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.go)));
 function logoImage(url,name,cls="entity-logo"){const u=safeUrl(url);if(!u){if(cls==="mini-logo")return '<span class="mini-logo mini-fallback">'+esc(String(name||"KX").slice(0,1))+'</span>';return '<span class="'+(cls==="team-logo"?"team-fallback":"entity-fallback")+'">'+esc(String(name||"KX").slice(0,2))+'</span>'}return '<img class="'+cls+'" loading="lazy" src="'+esc(u)+'" alt="'+esc(name||"")+'" onerror="this.remove()">'}
