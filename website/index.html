@@ -204,8 +204,25 @@ function startQuiz(){STATE.quizIndex=0;STATE.quizScore=0;STATE.quizStreak=0;STAT
 function showQuestion(){const q=quizQuestions[STATE.quizIndex];$("#quizStep").textContent="السؤال "+(STATE.quizIndex+1)+" من 10";$("#quizQuestion").textContent=q[0];$("#quizAnswers").innerHTML=q[1].map((a,i)=>'<button class="answer" data-quiz-answer="'+i+'">'+esc(a)+'</button>').join("");$("#quizScore").textContent=STATE.quizScore;$("#quizStreak").textContent=STATE.quizStreak;$("#quizProgress").style.width=(STATE.quizIndex*10)+"%";$("#quizNext").style.display="none";STATE.quizAnswered=false}
 $("#quizAnswers").onclick=e=>{const b=e.target.closest("[data-quiz-answer]");if(!b||STATE.quizAnswered)return;STATE.quizAnswered=true;const q=quizQuestions[STATE.quizIndex];$$("[data-quiz-answer]").forEach((x,i)=>{x.disabled=true;if(i===q[2])x.classList.add("good");else if(i===Number(b.dataset.quizAnswer))x.classList.add("bad")});if(Number(b.dataset.quizAnswer)===q[2]){STATE.quizScore+=10;STATE.quizStreak++}else STATE.quizStreak=0;$("#quizScore").textContent=STATE.quizScore;$("#quizStreak").textContent=STATE.quizStreak;$("#quizProgress").style.width=((STATE.quizIndex+1)*10)+"%";$("#quizNext").style.display="inline-block";$("#quizNext").textContent=STATE.quizIndex===9?"عرض النتيجة":"السؤال التالي ←"};
 $("#quizNext").onclick=()=>{if(STATE.quizIndex===9){$("#quizQuestion").textContent="انتهى التحدي! نتيجتك "+STATE.quizScore+" من 100 نقطة 🏆";$("#quizAnswers").innerHTML='<div class="empty" style="grid-column:1/-1">أعد الجولة وحاول تحطّم نتيجتك.</div>';$("#quizNext").style.display="none";$("#quizStep").textContent="اكتملت الجولة"}else{STATE.quizIndex++;showQuestion()}};$("#quizRestart").onclick=startQuiz;
-$("#globalSearchIcon").onclick=()=>{const q=$("#globalSearch").value.trim();if(q){go("clubs");$("#clubSearch").value=q;searchTeams(q)}else{$("#globalSearch").focus();$("#globalSearch").placeholder="اكتب اسم نادي أو لاعب أو بطولة"}};
-$("#globalSearch").addEventListener("keydown",e=>{if(e.key!=="Enter")return;const q=e.target.value.trim();if(!q)return;go("clubs");$("#clubSearch").value=q;searchTeams(q)});
+function globalSearchCard(item){
+  const kind=item.koraxKind||item.kind||item.type||"club";
+  const type=(kind==="league"||kind==="tournament")?"league":kind==="player"?"player":"team";
+  return renderEntityCard({...item,country:item.country||item.country_name||item.competitionName||""},type);
+}
+async function runGlobalSearch(query){
+  const q=String(query||"").trim();
+  if(q.length<1)return;
+  openModal("نتائج البحث عن: "+q,'<div class="skeleton">جاري البحث في الأندية واللاعبين والبطولات...</div>');
+  try{
+    const d=await api("/api/entities/search?search="+encodeURIComponent(q)+"&per_page=30");
+    const items=Array.isArray(d.data)?d.data:[];
+    $("#modalContent").innerHTML=items.length
+      ? '<p style="color:var(--muted);font-size:12px;margin:0 0 12px">نتائج موحدة من دليل KORAX وبيانات المباريات المحفوظة</p><div class="entity-grid">'+items.map(globalSearchCard).join("")+'</div>'
+      : '<div class="empty">لم نعثر على نتائج. جرّب اسمًا آخر أو اكتبه بالإنجليزية.</div>';
+  }catch(e){$("#modalContent").innerHTML='<div class="error">'+esc(e.message)+'</div>'}
+}
+$("#globalSearchIcon").onclick=()=>{const q=$("#globalSearch").value.trim();if(q)runGlobalSearch(q);else{$("#globalSearch").focus();$("#globalSearch").placeholder="اكتب اسم نادي أو لاعب أو بطولة"}};
+$("#globalSearch").addEventListener("keydown",e=>{if(e.key==="Enter")runGlobalSearch(e.target.value)});
 function init(){saveStorage();startQuiz();loadNews();loadMatches();loadLeagues();const quick=["Al Ahly","Real Madrid","Barcelona","Liverpool"];Promise.all(quick.map(q=>api("/api/teams?search="+encodeURIComponent(q)).catch(()=>({data:[]})))).then(results=>{const unique=new Map();results.forEach(d=>(d.data||[]).forEach(t=>unique.set(entityKey(t),t)));renderTeams(Array.from(unique.values()))}).catch(()=>{});if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{})}
 init();
 </script>
