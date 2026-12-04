@@ -57,4 +57,7 @@ test("KORAX news comments use the existing guarded comments service", async () =
   assert.ok(app.includes('action:"submit"'));
   assert.ok(app.includes("installation_id:INSTALLATION_ID"));
   assert.ok(app.includes("korax-display-name"));
+  assert.ok(app.includes("/api/topscorers?slug="));
+  assert.ok(app.includes("d.meta?.complete===false"));
+  assert.ok(app.includes("functions/v1/korax-comments"));
 });
