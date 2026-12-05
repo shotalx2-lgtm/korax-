@@ -679,7 +679,7 @@ private fun KoraxQuizPage(onBack: () -> Unit) {
                     Text("النقاط: $score", color = XAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 LinearProgressIndicator(
-                    progress = { (questionIndex + 1).toFloat() / koraxQuizQuestions.size },
+                    progress = (questionIndex + 1).toFloat() / koraxQuizQuestions.size,
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                     color = XAccent,
                     trackColor = XCard2
