@@ -1111,31 +1111,21 @@ private fun NewsCard(article: NewsItem, onOpen: () -> Unit, onComment: () -> Uni
 
 @Composable
 private fun CommentsDialog(article: NewsItem, close: () -> Unit) {
-    val context = LocalContext.current
-    val store = remember(context) { LocalComments(context) }
-    var draft by remember(article.url) { mutableStateOf("") }
-    var comments by remember(article.url) { mutableStateOf(store.read(article.url)) }
-    AlertDialog(onDismissRequest = close, title = { Text("التعليقات", color = KText, fontWeight = FontWeight.Bold) },
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("التعليقات", color = KText, fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 Text(article.title, color = KMuted, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
-                if (comments.isEmpty()) Text("كن أول من يعلّق على الخبر.", color = KMuted, fontSize = 12.sp)
-                else LazyColumn(Modifier.heightIn(max = 170.dp)) {
-                    items(comments) { comment ->
-                        Text(comment, color = KText, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
-                        Divider(color = KBorder)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = draft, onValueChange = { draft = it.take(500) }, modifier = Modifier.fillMaxWidth(), label = { Text("اكتب تعليقك") }, maxLines = 3)
-                Spacer(Modifier.height(5.dp))
-                Text("التعليقات في النسخة الحالية محفوظة على هذا الجهاز فقط؛ مشاركتها بين المستخدمين تحتاج حسابات وقاعدة بيانات مشتركة.", color = KMuted, fontSize = 9.sp)
+                KoraxNewsCommentsPanel(article, Modifier.fillMaxWidth().heightIn(max = 380.dp))
             }
         },
-        confirmButton = { TextButton(onClick = { if (draft.isNotBlank()) { comments = store.add(article.url, draft); draft = "" } }) { Text("إضافة", color = KLime) } },
-        dismissButton = { TextButton(onClick = close) { Text("إغلاق", color = KMuted) } },
-        containerColor = KCard, titleContentColor = KText, textContentColor = KText)
+        confirmButton = { TextButton(onClick = close) { Text("إغلاق", color = KLime) } },
+        containerColor = KCard,
+        titleContentColor = KText,
+        textContentColor = KText
+    )
 }
 
 @Composable
