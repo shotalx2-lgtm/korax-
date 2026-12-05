@@ -63,8 +63,6 @@ internal fun KoraxNewsDetailScreen(article: NewsItem, onBack: () -> Unit) {
     val interactions = remember(context) { LocalNewsInteractions(context) }
     var liked by remember(article.url) { mutableStateOf(interactions.liked(article.url)) }
     var saved by remember(article.url) { mutableStateOf(interactions.saved(article.url)) }
-    var comments by remember(article.url) { mutableStateOf(interactions.comments(article.url)) }
-    var draft by remember(article.url) { mutableStateOf("") }
     var showComments by remember { mutableStateOf(false) }
     val bg = KoraxThemePalette.background
     val card = KoraxThemePalette.card
@@ -191,7 +189,7 @@ internal fun KoraxNewsDetailScreen(article: NewsItem, onBack: () -> Unit) {
                     )
                     ActionButton(
                         icon = Icons.Filled.FavoriteBorder,
-                        label = "${comments.size} تعليق",
+                        label = "التعليقات",
                         tint = muted,
                         onClick = { showComments = !showComments }
                     )
@@ -207,39 +205,7 @@ internal fun KoraxNewsDetailScreen(article: NewsItem, onBack: () -> Unit) {
                     border = BorderStroke(1.dp, border)
                 ) {
                     Column(Modifier.padding(14.dp)) {
-                        Text("مناقشة الخبر", color = text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
-                        Text("تعليقاتك محفوظة على هذا الجهاز حاليًا؛ نشر تعليقات عامة بين المستخدمين يحتاج حسابًا وخدمة تعليقات مشتركة.", color = muted, fontSize = 9.sp, lineHeight = 15.sp)
-                        Spacer(Modifier.height(10.dp))
-                        if (comments.isEmpty()) {
-                            Text("لا توجد تعليقات بعد. ابدأ النقاش.", color = muted, fontSize = 11.sp)
-                        } else {
-                            comments.takeLast(30).forEachIndexed { index, comment ->
-                                Text(comment, color = text, fontSize = 11.sp, lineHeight = 18.sp, modifier = Modifier.padding(vertical = 6.dp))
-                                if (index < comments.lastIndex) Divider(color = border)
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = draft,
-                            onValueChange = { draft = it.take(500) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(13.dp),
-                            label = { Text("اكتب تعليقك") },
-                            maxLines = 3
-                        )
-                        Button(
-                            onClick = {
-                                if (draft.isNotBlank()) {
-                                    comments = interactions.addComment(article.url, draft)
-                                    draft = ""
-                                }
-                            },
-                            enabled = draft.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black)
-                        ) { Text("نشر التعليق على هذا الجهاز", fontWeight = FontWeight.Bold) }
+                        KoraxNewsCommentsPanel(article)
                     }
                 }
             }
