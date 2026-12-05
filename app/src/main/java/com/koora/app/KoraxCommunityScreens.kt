@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -194,7 +195,9 @@ internal fun KoraxNewsCommentsPanel(article: NewsItem, modifier: Modifier = Modi
         val result = runCatching { KoraxCommentsApi.listNews(article.url) }
         comments = result.getOrDefault(emptyList())
         if (result.isFailure) {
-            message = result.exceptionOrNull()?.message ?: "تعذر تحميل التعليقات."
+            val reason = result.exceptionOrNull()?.message.orEmpty()
+            message = reason.takeIf { it.isNotBlank() && it.any { ch -> ch in 'ء'..'ي' } }
+                ?: "تعذر تحميل التعليقات. تحقق من اتصال الإنترنت وحاول مرة أخرى."
             isError = true
         }
         loading = false
@@ -225,7 +228,7 @@ internal fun KoraxNewsCommentsPanel(article: NewsItem, modifier: Modifier = Modi
 
         when {
             loading -> Row {
-                CircularProgressIndicator(Modifier.padding(end = 8.dp).height(18.dp), color = KLime, strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp), color = KLime, strokeWidth = 2.dp)
                 Text("جارٍ تحميل التعليقات...", color = KMuted, fontSize = 10.sp)
             }
             comments.isEmpty() -> Text(
@@ -302,7 +305,7 @@ internal fun KoraxNewsCommentsPanel(article: NewsItem, modifier: Modifier = Modi
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = KLime, contentColor = Color.Black)
         ) {
-            if (sending) CircularProgressIndicator(Modifier.height(17.dp), color = Color.Black, strokeWidth = 2.dp)
+            if (sending) CircularProgressIndicator(Modifier.size(17.dp), color = Color.Black, strokeWidth = 2.dp)
             else Text("نشر التعليق", fontWeight = FontWeight.Bold, fontSize = 11.sp)
         }
 
