@@ -565,6 +565,202 @@ internal fun KoraxStatisticsHubPage(
     }
 }
 
+private data class KoraxQuizQuestion(
+    val question: String,
+    val options: List<String>,
+    val answerIndex: Int,
+    val explanation: String
+)
+
+private val koraxQuizQuestions = listOf(
+    KoraxQuizQuestion(
+        "في أي دولة أُقيمت أول نسخة من كأس العالم عام 1930؟",
+        listOf("البرازيل", "الأوروغواي", "إيطاليا", "فرنسا"), 1,
+        "استضافت الأوروغواي النسخة الأولى عام 1930 وفازت بالبطولة."
+    ),
+    KoraxQuizQuestion(
+        "كم مرة فاز منتخب البرازيل بكأس العالم للرجال؟",
+        listOf("3 مرات", "4 مرات", "5 مرات", "6 مرات"), 2,
+        "البرازيل صاحبة خمسة ألقاب في كأس العالم للرجال."
+    ),
+    KoraxQuizQuestion(
+        "مع أي منتخب فاز ليونيل ميسي بكأس العالم 2022؟",
+        listOf("إسبانيا", "الأرجنتين", "فرنسا", "البرتغال"), 1,
+        "تُوّج ميسي مع منتخب الأرجنتين في قطر عام 2022."
+    ),
+    KoraxQuizQuestion(
+        "أي منتخب فاز ببطولة أمم أوروبا 2016؟",
+        listOf("فرنسا", "ألمانيا", "البرتغال", "إيطاليا"), 2,
+        "فازت البرتغال بالنهائي أمام فرنسا بعد وقت إضافي."
+    ),
+    KoraxQuizQuestion(
+        "ما اللقب الشهير لفريق أرسنال في موسم الدوري الإنجليزي 2003–2004؟",
+        listOf("البلوز", "الإنفينسبلز", "الشياطين الحمر", "الريدز"), 1,
+        "أنهى أرسنال موسم الدوري دون هزيمة، واشتهر باسم The Invincibles."
+    ),
+    KoraxQuizQuestion(
+        "كم لقبًا لبطولة كأس الأمم الإفريقية يملك منتخب مصر؟",
+        listOf("5", "6", "7", "8"), 2,
+        "منتخب مصر هو الأكثر تتويجًا بالبطولة بسبعة ألقاب."
+    ),
+    KoraxQuizQuestion(
+        "في أي مركز لعب الحارس الإيطالي جانلويجي بوفون؟",
+        listOf("قلب دفاع", "حارس مرمى", "مهاجم", "وسط مدافع"), 1,
+        "بوفون أحد أشهر حراس المرمى في تاريخ كرة القدم."
+    ),
+    KoraxQuizQuestion(
+        "أي نادٍ ارتبط به يوهان كرويف لاعبًا ومدربًا إلى جانب أياكس؟",
+        listOf("برشلونة", "بايرن ميونخ", "تشيلسي", "إنتر ميلان"), 0,
+        "ارتبط كرويف بأياكس وبرشلونة لاعبًا ومدربًا."
+    )
+)
+
+@Composable
+private fun KoraxQuizPage(onBack: () -> Unit) {
+    var questionIndex by rememberSaveable { mutableIntStateOf(0) }
+    var selectedAnswer by rememberSaveable { mutableIntStateOf(-1) }
+    var answered by rememberSaveable { mutableStateOf(false) }
+    var score by rememberSaveable { mutableIntStateOf(0) }
+    var finished by rememberSaveable { mutableStateOf(false) }
+    val question = koraxQuizQuestions[questionIndex]
+    val correct = selectedAnswer == question.answerIndex
+
+    Column(Modifier.fillMaxSize().background(XBg)) {
+        ToolHeader("تحدي KORAX", "اختبر معلوماتك الكروية", onBack)
+        if (finished) {
+            Column(
+                Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = XCard),
+                    border = BorderStroke(1.dp, XBorder),
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("🏆", fontSize = 42.sp)
+                        Text("انتهى التحدي!", color = XText, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("$score من ${koraxQuizQuestions.size}", color = XAccent, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                        Text(
+                            when {
+                                score == koraxQuizQuestions.size -> "ممتاز! إجاباتك كلها صحيحة."
+                                score >= 5 -> "أداء رائع، أنت متابع قوي لكرة القدم."
+                                score >= 3 -> "نتيجة جيدة، جرّب مرة أخرى لتحسن نتيجتك."
+                                else -> "واصل التعلّم وارجع للتحدي من جديد."
+                            },
+                            color = XMuted, fontSize = 12.sp
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        questionIndex = 0
+                        selectedAnswer = -1
+                        answered = false
+                        score = 0
+                        finished = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = XAccent, contentColor = Color.Black)
+                ) { Text("إعادة التحدي", fontWeight = FontWeight.Bold) }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("السؤال ${questionIndex + 1} من ${koraxQuizQuestions.size}", color = XText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Text("النقاط: $score", color = XAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                LinearProgressIndicator(
+                    progress = { (questionIndex + 1).toFloat() / koraxQuizQuestions.size },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                    color = XAccent,
+                    trackColor = XCard2
+                )
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = XCard),
+                    border = BorderStroke(1.dp, XBorder),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(17.dp)) {
+                        Text("⚽", fontSize = 25.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text(question.question, color = XText, fontSize = 17.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                question.options.forEachIndexed { index, option ->
+                    val optionColor = when {
+                        answered && index == question.answerIndex -> Color(0xFF35C982)
+                        answered && index == selectedAnswer && !correct -> Color(0xFFFF6B6B)
+                        selectedAnswer == index -> XAccent
+                        else -> XCard
+                    }
+                    Card(
+                        Modifier.fillMaxWidth().clickable(enabled = !answered) { selectedAnswer = index },
+                        colors = CardDefaults.cardColors(containerColor = optionColor.copy(alpha = if (selectedAnswer == index || (answered && index == question.answerIndex)) .17f else 1f)),
+                        border = BorderStroke(1.dp, optionColor.copy(alpha = if (selectedAnswer == index || (answered && index == question.answerIndex)) 1f else .65f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${'أ' + index}", color = optionColor, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                            Spacer(Modifier.width(12.dp))
+                            Text(option, color = XText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.weight(1f))
+                            if (answered && index == question.answerIndex) Text("✓", color = Color(0xFF35C982), fontWeight = FontWeight.Black)
+                            else if (answered && index == selectedAnswer) Text("✕", color = Color(0xFFFF6B6B), fontWeight = FontWeight.Black)
+                        }
+                    }
+                }
+                if (answered) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = XCard2),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(Modifier.padding(13.dp)) {
+                            Text(if (correct) "إجابة صحيحة!" else "الإجابة الصحيحة: ${question.options[question.answerIndex]}", color = if (correct) Color(0xFF35C982) else XAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Spacer(Modifier.height(5.dp))
+                            Text(question.explanation, color = XMuted, fontSize = 10.sp, lineHeight = 16.sp)
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        if (!answered) {
+                            if (selectedAnswer == question.answerIndex) score += 1
+                            answered = true
+                        } else if (questionIndex == koraxQuizQuestions.lastIndex) {
+                            finished = true
+                        } else {
+                            questionIndex += 1
+                            selectedAnswer = -1
+                            answered = false
+                        }
+                    },
+                    enabled = if (answered) true else selectedAnswer >= 0,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = XAccent, contentColor = Color.Black)
+                ) {
+                    Text(
+                        when {
+                            !answered -> "تأكيد الإجابة"
+                            questionIndex == koraxQuizQuestions.lastIndex -> "عرض النتيجة"
+                            else -> "السؤال التالي"
+                        },
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun KoraxExpansionScreen(
     onBack: () -> Unit,
@@ -584,7 +780,8 @@ internal fun KoraxExpansionScreen(
             onTopics = { page = "topics" },
             onTrends = { page = "trends" },
             onLive = { page = "live" },
-            onBackup = { page = "backup" }
+            onBackup = { page = "backup" },
+            onQuiz = { page = "quiz" }
         )
         "compare" -> KoraxComparePage(onBack = back)
         "assistant" -> KoraxAssistantPage(onBack = back, onOpenArticle = onOpenArticle)
@@ -595,11 +792,12 @@ internal fun KoraxExpansionScreen(
         "trends" -> KoraxTrendsPage(onBack = back, onOpenArticle = onOpenArticle)
         "live" -> KoraxLiveMonitorPage(onBack = back, onOpenMatch = onOpenMatch)
         "backup" -> KoraxBackupPage(onBack = back)
+        "quiz" -> KoraxQuizPage(onBack = back)
         else -> ToolHome(
             onBack = onBack, onCompare = { page = "compare" }, onAssistant = { page = "assistant" },
             onArchive = { page = "archive" }, onHealth = { page = "health" }, onOffline = { page = "offline" },
             onTopics = { page = "topics" }, onTrends = { page = "trends" }, onLive = { page = "live" },
-            onBackup = { page = "backup" }
+            onBackup = { page = "backup" }, onQuiz = { page = "quiz" }
         )
     }
 }
@@ -630,7 +828,8 @@ private fun ToolHome(
     onTopics: () -> Unit,
     onTrends: () -> Unit,
     onLive: () -> Unit,
-    onBackup: () -> Unit
+    onBackup: () -> Unit,
+    onQuiz: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().background(XBg)) {
         ToolHeader("مختبر KORAX", "أدوات إضافية تعتمد على RSS وSportScore الحاليين", onBack)
@@ -648,6 +847,7 @@ private fun ToolHome(
             item { ToolEntry("حالة مصادر البيانات", "فحص اتصال Worker والأخبار والبطولات والمباريات", "🛡️", onHealth) }
             item { ToolEntry("القراءة دون اتصال", "قراءة ملخصات الأخبار التي حفظتها داخل التطبيق", "📚", onOffline) }
             item { ToolEntry("نسخة احتياطية محلية", "تصدير المفضلة والإعدادات والتعليقات والمحفوظات", "💾", onBackup) }
+            item { ToolEntry("تحدي KORAX الكروي", "اختبر معلوماتك في تاريخ كرة القدم والبطولات والنجوم", "🏅", onQuiz) }
             item {
                 Card(
                     Modifier.fillMaxWidth(),
