@@ -1,4 +1,5 @@
 name: KORAX SportScore sync
+# Keep the five-minute cache refresh active for the KORAX live preview.
 
 on:
   push:
