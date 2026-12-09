@@ -42,6 +42,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -90,6 +92,25 @@ class VisualShellActivity : ComponentActivity() {
     private var smartAlertsJob: Job? = null
     private val notificationRoute = mutableStateOf<KoraxNotificationRoute?>(null)
 
+    /**
+     * KORAX uses an immersive, edge-to-edge presentation. System bars may be
+     * shown temporarily by an Android swipe, then hide automatically again.
+     */
+    private fun applyKoraxImmersiveMode() {
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyKoraxImmersiveMode()
+    }
+
     private fun updateNotificationRoute(source: Intent?) {
         val matchId = source?.getStringExtra("korax_match_id").orEmpty()
         val newsUrl = source?.getStringExtra("korax_news_url").orEmpty()
@@ -123,9 +144,7 @@ class VisualShellActivity : ComponentActivity() {
         updateNotificationRoute(intent)
         KoraxSmartAlerts.ensureChannels(this)
         KoraxSmartAlerts.setBackgroundUpdates(this, KoraxSettingsStore.getBoolean(this, "background_updates", true))
-        window.statusBarColor = android.graphics.Color.rgb(0, 0, 0)
-        window.navigationBarColor = android.graphics.Color.rgb(0, 0, 0)
-        @Suppress("DEPRECATION") window.decorView.systemUiVisibility = 0
+        applyKoraxImmersiveMode()
         setContent {
             val route by notificationRoute
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
