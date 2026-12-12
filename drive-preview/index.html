@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#080b0b"><title>KORAX DRIVE</title>
+<style>
+:root{--lime:#c9ff35;--bg:#080b0b;--muted:#8c9891}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#f5f7f2;touch-action:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;inset:0;pointer-events:none;padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 14px);display:flex;flex-direction:column;justify-content:space-between}
+.top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.brand{font-weight:1000;letter-spacing:1px;font-size:20px;text-shadow:0 2px 16px #000}.brand span{color:var(--lime)}.stats{display:flex;gap:8px}.pill{background:#101817d9;border:1px solid #ffffff20;border-radius:14px;padding:8px 12px;min-width:78px;text-align:center;backdrop-filter:blur(10px)}.pill small{display:block;color:#a9b4ad;font-size:10px}.pill b{font-size:18px;font-variant-numeric:tabular-nums}.bottom{display:flex;align-items:end;justify-content:space-between;gap:12px}.steer{display:flex;gap:10px;pointer-events:auto}.ctrl{width:66px;height:66px;border-radius:20px;border:1px solid #dfff7a55;background:#111b17dd;color:#fff;font-size:26px;font-weight:900;box-shadow:0 8px 24px #0008;touch-action:none}.ctrl:active,.ctrl.on{background:var(--lime);color:#111}.pedals{display:flex;gap:9px;pointer-events:auto;align-items:end}.pedal{width:66px;height:82px;border-radius:18px;background:#111b17e8;border:1px solid #ffffff30;color:white;font-weight:800;font-size:12px;touch-action:none}.pedal.go{background:#b7f52b;color:#10150a;border:0}.pedal small{display:block;font-size:22px;margin-bottom:3px}.overlay{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,#050909a8,#050909e8);padding:22px}.panel{width:min(430px,100%);border:1px solid #d5ff4a35;background:#0d1412f2;border-radius:28px;padding:26px 22px;text-align:center;box-shadow:0 25px 90px #000b}.logo{font-size:34px;font-weight:1000;letter-spacing:2px}.logo span{color:var(--lime)}.sub{color:#a8b2ab;font-size:14px;line-height:1.8;margin:8px 0 22px}.primary{width:100%;border:0;border-radius:16px;padding:16px;background:var(--lime);color:#10150a;font-weight:1000;font-size:17px}.secondary{margin-top:10px;background:#1a2420;color:#eaf3e8;border:1px solid #ffffff20}.garage{display:flex;gap:8px;margin:16px 0}.carpick{flex:1;padding:11px 5px;border-radius:13px;border:1px solid #ffffff25;background:#151d19;color:#fff;font-size:12px}.carpick.active{border-color:var(--lime);color:var(--lime);background:#bfff2410}.hint{font-size:11px;color:#78857c;margin-top:14px}.hidden{display:none!important}
+@media(min-width:700px){.ctrl{width:76px;height:76px}.pedal{width:76px;height:90px}.hud{padding:22px 28px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud">
+ <div class="top"><div class="brand">KORAX <span>DRIVE</span><div style="font-size:10px;color:#93a097;font-weight:600;letter-spacing:0">عالم القيادة العربية</div></div><div class="stats"><div class="pill"><small>السرعة</small><b id="speed">0</b><small>كم/س</small></div><div class="pill"><small>المسافة</small><b id="distance">0.0</b><small>كم</small></div></div></div>
+ <div class="bottom"><div class="steer"><button class="ctrl" id="left">‹</button><button class="ctrl" id="right">›</button></div><div class="pedals"><button class="pedal" id="brake"><small>▾</small>فرامل</button><button class="pedal go" id="gas"><small>⚡</small>بنزين</button></div></div>
+</div>
+<div class="overlay" id="menu"><div class="panel"><div class="logo">KORAX <span>DRIVE</span></div><div class="sub">عيش تجربة القيادة على الطرق العربية<br>لفّ، تفادى السيارات واجمع أعلى مسافة!</div><div style="font-weight:800;font-size:13px">اختار عربيتك</div><div class="garage"><button class="carpick active" data-car="0">🛻 بيك أب</button><button class="carpick" data-car="1">🚙 دفع رباعي</button><button class="carpick" data-car="2">🏎️ كوبيه</button></div><button class="primary" id="start">ابدأ القيادة</button><div class="hint">تحكم بالأسهم أو اسحب يمين وشمال • اللعبة تعمل على الموبايل</div></div></div>
+<div class="overlay hidden" id="pause"><div class="panel"><div class="logo">استراحة <span>سريعة</span></div><div class="sub">خد نفس وارجع للطريق.</div><button class="primary" id="resume">كمّل القيادة</button><button class="primary secondary" id="restart">إعادة المحاولة</button></div></div>
+<div class="overlay hidden" id="over"><div class="panel"><div class="logo">انتهى <span>المشوار</span></div><div class="sub" id="result">المسافة: 0 كم</div><button class="primary" id="again">جرّب تاني</button></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=0,H=0,dpr=1,playing=false,paused=false,carType=0,carX=0,speed=0,dist=0,score=0,traffic=[],spawn=0,steer=0,gas=false,brake=false,last=0,roadOffset=0;
+const $=id=>document.getElementById(id);
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const colors=['#c9ff35','#d9e3df','#e6a34a'];
+function roadY(){return H*.29}
+function roadHalf(y){let t=(y-roadY())/(H-roadY());return W*(.09+.34*Math.max(0,Math.min(1,t)))}
+function draw(){
+ const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#101d20');sky.addColorStop(.55,'#8b8a67');sky.addColorStop(1,'#c29b63');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ // distant skyline / hills
+ ctx.fillStyle='#39463b';ctx.beginPath();ctx.moveTo(0,H*.38);for(let x=0;x<=W;x+=W/12)ctx.lineTo(x,H*(.29+Math.sin(x*.013)*.035));ctx.lineTo(W,H*.48);ctx.lineTo(0,H*.48);ctx.fill();
+ ctx.fillStyle='#b8a06a';ctx.fillRect(0,H*.42,W,H*.58);
+ const hy=roadY(),bottom=H+30;ctx.fillStyle='#272d2c';ctx.beginPath();ctx.moveTo(W/2-W*.09,hy);ctx.lineTo(W/2+W*.09,hy);ctx.lineTo(W/2+roadHalf(bottom),bottom);ctx.lineTo(W/2-roadHalf(bottom),bottom);ctx.closePath();ctx.fill();
+ // road shoulder stripes
+ for(let side of [-1,1]){ctx.strokeStyle='#e7dfbd';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(W/2+side*W*.092,hy);ctx.lineTo(W/2+side*roadHalf(bottom),bottom);ctx.stroke()}
+ // lane dashes
+ for(let lane of [-1,0,1]){if(lane===0)continue;for(let i=0;i<12;i++){let t=(i/12+roadOffset)%1,y=hy+Math.pow(t,1.65)*(H-hy),half=roadHalf(y),dashH=7+26*t;ctx.fillStyle='#d8d6bd';ctx.fillRect(W/2+lane*half/2-2,y,4,dashH)}}
+ // roadside palms/stones
+ for(let i=0;i<9;i++){let t=(i/9+roadOffset*.8)%1,y=hy+Math.pow(t,1.7)*(H-hy),x=W/2+(roadHalf(y)+24)*((i%2)?1:-1);ctx.fillStyle='#3e3023';ctx.fillRect(x-3,y-28*t,6,30*t);ctx.fillStyle='#324b31';ctx.beginPath();ctx.arc(x,y-31*t,12*t+2,0,Math.PI*2);ctx.fill()}
+ // traffic
+ traffic.forEach(v=>{let y=hy+v.z*(H-hy),half=roadHalf(y),x=W/2+v.lane*half*.55;drawCar(x,y,Math.max(.32,v.z*.95),v.color,v.type,false)});
+ // player
+ drawCar(W/2+carX*roadHalf(H)*.72,H*.82,1,colors[carType],carType,true);
+ if(playing&&!paused){ctx.fillStyle='#ffffff12';ctx.fillRect(0,0,W,H)}
+}
+function drawCar(x,y,s,color,type,player){
+ const w=(type===1?48:type===2?39:43)*s,h=(type===1?80:type===2?66:74)*s;
+ ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+ ctx.fillStyle='#0008';ctx.beginPath();ctx.ellipse(0,5,w*.7,h*.58,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#101313';ctx.fillRect(-w*.53,-h*.35,8,h*.7);ctx.fillRect(w*.53-8,-h*.35,8,h*.7);
+ ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(-w*.42,h*.48);ctx.lineTo(-w*.5,-h*.1);ctx.quadraticCurveTo(-w*.48,-h*.45,-w*.28,-h*.48);ctx.lineTo(w*.28,-h*.48);ctx.quadraticCurveTo(w*.48,-h*.45,w*.5,-h*.1);ctx.lineTo(w*.42,h*.48);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#182b32';ctx.beginPath();ctx.moveTo(-w*.32,-h*.14);ctx.lineTo(-w*.24,-h*.39);ctx.lineTo(w*.24,-h*.39);ctx.lineTo(w*.32,-h*.14);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#d8f5ef';ctx.fillRect(-w*.35,h*.27,w*.16,5);ctx.fillRect(w*.19,h*.27,w*.16,5);
+ if(player){ctx.fillStyle='#caff42';ctx.fillRect(-w*.13,-h*.03,w*.26,4)}
+ ctx.restore();
+}
+function update(dt){if(!playing||paused)return;let accel=gas?110:0;if(brake)accel=-210;speed=Math.max(0,Math.min(190,speed+accel*dt-14*dt));if(!gas&&!brake&&speed<65)speed=Math.min(65,speed+22*dt);carX+=steer*dt*(1.3+speed/100);carX=Math.max(-.88,Math.min(.88,carX));dist+=speed*dt/3600;score+=speed*dt/3;roadOffset=(roadOffset+dt*(.12+speed/260))%1;spawn-=dt;if(spawn<=0){traffic.push({z:.03,lane:([-0.72,0,0.72][Math.floor(Math.random()*3)]),color:['#e5e8e1','#d18c48','#537b8a','#8d9a92'][Math.floor(Math.random()*4)],type:Math.floor(Math.random()*3)});spawn=1.1+Math.random()*1.2}traffic.forEach(v=>v.z+=dt*(.12+speed/500));traffic=traffic.filter(v=>v.z<1.18);for(const v of traffic){if(v.z>.79&&v.z<.94&&Math.abs(v.lane-carX)<.38){endGame();break}}$('speed').textContent=Math.round(speed);$('distance').textContent=dist.toFixed(1)}
+function loop(t){let dt=Math.min((t-last)/1000||0,.04);last=t;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+function start(){traffic=[];speed=38;dist=0;score=0;carX=0;spawn=.5;playing=true;paused=false;$('menu').classList.add('hidden');$('over').classList.add('hidden');$('pause').classList.add('hidden')}
+function endGame(){playing=false;$('result').textContent='قطعت مسافة '+dist.toFixed(2)+' كم • سرعتك القصوى '+Math.round(speed)+' كم/س';$('over').classList.remove('hidden')}
+$('start').onclick=start;$('again').onclick=start;$('restart').onclick=start;$('resume').onclick=()=>{paused=false;$('pause').classList.add('hidden')};
+function setHold(id,fn){let el=$(id);el.addEventListener('pointerdown',e=>{e.preventDefault();el.classList.add('on');fn(true)});['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev,()=>{el.classList.remove('on');fn(false)}))}
+setHold('left',v=>steer=v?-1:(steer===-1?0:steer));setHold('right',v=>steer=v?1:(steer===1?0:steer));setHold('gas',v=>gas=v);setHold('brake',v=>brake=v);
+document.querySelectorAll('.carpick').forEach(b=>b.onclick=()=>{document.querySelectorAll('.carpick').forEach(x=>x.classList.remove('active'));b.classList.add('active');carType=+b.dataset.car});
+let sx=0;canvas.addEventListener('pointerdown',e=>sx=e.clientX);canvas.addEventListener('pointermove',e=>{if(e.buttons&&playing){let dx=e.clientX-sx;sx=e.clientX;carX+=dx/W*1.5;carX=Math.max(-.88,Math.min(.88,carX))}});
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')steer=-1;if(e.key==='ArrowRight'||e.key==='d')steer=1;if(e.key==='ArrowUp'||e.key==='w')gas=true;if(e.key==='ArrowDown'||e.key==='s')brake=true;if(e.key==='Escape'&&playing){paused=!paused;$('pause').classList.toggle('hidden',!paused)}});
+addEventListener('keyup',e=>{if(['ArrowLeft','ArrowRight','a','d'].includes(e.key))steer=0;if(['ArrowUp','w'].includes(e.key))gas=false;if(['ArrowDown','s'].includes(e.key))brake=false});
+})();
+</script></body></html>
