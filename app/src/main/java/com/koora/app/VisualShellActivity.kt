@@ -873,31 +873,39 @@ private fun NewsScreen(
         loading = false
     }
 
-    fun searchEntities() {
+    suspend fun findEntitySuggestions(needle: String): List<NewsEntitySuggestion> {
+        val payload = apiJson("/api/entities/search?search=" + Uri.encode(needle) + "&per_page=20")
+        val rows = payload.optJSONArray("data")
+        return (0 until (rows?.length() ?: 0)).mapNotNull { index ->
+            val row = rows?.optJSONObject(index) ?: return@mapNotNull null
+            val name = row.optString("name").ifBlank {
+                row.optString("name_ar").ifBlank { row.optString("canonical_name").ifBlank { row.optString("title") } }
+            }.trim()
+            if (name.isBlank()) return@mapNotNull null
+            val kind = row.optString("koraxKind").ifBlank { row.optString("kind").ifBlank { row.optString("type") } }
+            val aliasesArray = row.optJSONArray("aliases")
+            val aliases = (0 until (aliasesArray?.length() ?: 0))
+                .map { aliasesArray!!.optString(it) }.filter { it.isNotBlank() }
+            NewsEntitySuggestion(name, kind, aliases)
+        }.distinctBy { it.name.lowercase(Locale.ROOT) }.take(15)
+    }
+
+    LaunchedEffect(entityQuery) {
         val needle = entityQuery.trim()
-        if (needle.length < 2 || searchingEntities) return
+        if (needle.length < 2) {
+            entitySuggestions = emptyList()
+            entitySearchMessage = ""
+            searchingEntities = false
+            return@LaunchedEffect
+        }
+        delay(320)
         searchingEntities = true
-        entitySearchMessage = ""
-        scope.launch {
-            val result = runCatching {
-                val payload = apiJson("/api/entities/search?search=" + Uri.encode(needle) + "&per_page=20")
-                val rows = payload.optJSONArray("data")
-                (0 until (rows?.length() ?: 0)).mapNotNull { index ->
-                    val row = rows?.optJSONObject(index) ?: return@mapNotNull null
-                    val name = row.optString("name").ifBlank {
-                        row.optString("name_ar").ifBlank { row.optString("canonical_name").ifBlank { row.optString("title") } }
-                    }.trim()
-                    if (name.isBlank()) return@mapNotNull null
-                    val kind = row.optString("koraxKind").ifBlank { row.optString("kind").ifBlank { row.optString("type") } }
-                    val aliasesArray = row.optJSONArray("aliases")
-                    val aliases = (0 until (aliasesArray?.length() ?: 0)).map { aliasesArray!!.optString(it) }.filter { it.isNotBlank() }
-                    NewsEntitySuggestion(name, kind, aliases)
-                }.distinctBy { it.name.lowercase(Locale.ROOT) }.take(15)
-            }
+        val result = runCatching { findEntitySuggestions(needle) }
+        if (entityQuery.trim() == needle) {
             entitySuggestions = result.getOrDefault(emptyList())
             entitySearchMessage = when {
                 result.isFailure -> "تعذر البحث الآن. جرّب مرة أخرى."
-                entitySuggestions.isEmpty() -> "لم يظهر تطابق في فهرس الأندية والبطولات. جرّب الاسم بالعربية أو الإنجليزية."
+                entitySuggestions.isEmpty() -> "لم يظهر تطابق. جرّب الاسم بالعربية أو الإنجليزية."
                 else -> ""
             }
             searchingEntities = false
@@ -952,20 +960,16 @@ private fun NewsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = entityQuery,
-                        onValueChange = {
-                            entityQuery = it
-                            entitySuggestions = emptyList()
-                            entitySearchMessage = ""
-                        },
+                        onValueChange = { entityQuery = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        placeholder = { Text("ابحث عن الأهلي أو صلاح أو الدوري الإنجليزي", fontSize = 10.sp) },
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 11.sp)
+                        placeholder = { Text("اكتب اسم لاعب أو نادٍ أو منتخب أو بطولة...", fontSize = 10.sp) },
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 11.sp),
+                        trailingIcon = {
+                            if (searchingEntities) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = KLime)
+                            else Icon(Icons.Filled.Search, contentDescription = "بحث تلقائي", tint = KLime)
+                        }
                     )
-                    IconButton(onClick = { searchEntities() }, enabled = !searchingEntities) {
-                        if (searchingEntities) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = KLime)
-                        else Icon(Icons.Filled.Search, contentDescription = "بحث عن عنصر", tint = KLime)
-                    }
                 }
                 if (selectedEntity != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
