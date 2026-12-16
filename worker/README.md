@@ -29,7 +29,7 @@ The `GET /api/news` route aggregates public RSS feeds without a news API key:
 
 The Guardian feed is intentionally not active until KORAX has permission for use beyond personal/non-commercial RSS reading. Google News RSS is not used as a public-app source because its feed terms are not a blanket redistribution licence.
 
-The response includes a cleaned title and short plain-text summary, original article URL, publisher, publication date, language, a conservative football category, and an HTTPS image URL when the feed supplies one. RSS markup and HTML entities are decoded before tags are removed. Duplicate URLs are removed. News is cached for five minutes. The public Youm7 RSS endpoint is used because the sports-section RSS endpoint may redirect repeatedly. Feed availability and images depend on the publisher; no article body or image is copied from the article page. Respect publisher terms and image rights before commercial redistribution.
+The response includes a cleaned title and short plain-text summary, original article URL, publisher, publication date, language, a conservative football category, and an HTTPS image URL when the feed supplies one. RSS markup and HTML entities are decoded before tags are removed. Duplicate URLs are removed. News is cached for five minutes. The Youm7 sports-section feed is mixed-sports, so the football allowlist rejects unrelated sports. Feed availability and images depend on the publisher; no article body is copied from the article page. Respect publisher terms and image rights before commercial redistribution.
 
 ## Routes
 
