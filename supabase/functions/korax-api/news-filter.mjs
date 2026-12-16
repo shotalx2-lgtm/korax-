@@ -9,7 +9,7 @@ const FOOTBALL_SIGNALS = /\bfootball\b|\bsoccer\b|\bfifa\b|\buefa\b|\bcaf\b|\baf
 
 const DEDICATED_FOOTBALL_FEEDS = new Set([
   "btolat", "kooora", "bbc-football", "bbc-premier", "bbc-champions",
-  "bbc-europe", "sky-football", "sky-premier", "guardian-football",
+  "bbc-europe", "sky-football", "sky-premier", "alikhbariya-football",
 ]);
 
 export function isFootballNewsArticle(title, summary = "", feedId = "") {
