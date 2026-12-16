@@ -1131,7 +1131,8 @@ const NEWS_FEEDS = [
   { id: "bbc-europe", source: "BBC Sport - European Football", language: "en", url: "https://feeds.bbci.co.uk/sport/football/european/rss.xml" },
   { id: "sky-football", source: "Sky Sports", language: "en", url: "https://www.skysports.com/rss/11095" },
   { id: "sky-premier", source: "Sky Sports - Premier League", language: "en", url: "https://www.skysports.com/rss/11661" },
-  { id: "guardian-football", source: "The Guardian - Football", language: "en", url: "https://www.theguardian.com/football/rss" },
+  { id: "youm7-sports", source: "اليوم السابع - الرياضة", language: "ar", url: "https://www.youm7.com/rss/SectionRss?SectionID=298" },
+  { id: "alikhbariya-football", source: "الإخبارية - كرة القدم", language: "ar", url: "https://alikhbariya.net/feeds/topics/football.xml" },
 ];
 
 function decodeXml(value) {

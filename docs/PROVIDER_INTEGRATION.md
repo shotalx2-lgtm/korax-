@@ -15,9 +15,9 @@ The current provider documentation does not expose a complete league squad catal
 
 ## Publisher RSS news
 
-The Worker reads RSS feeds from بطولات, اليوم السابع, هسبورت, الجزيرة, سكاي نيوز عربية, BBC Sport, Sky Sports and The Guardian. No news API key is used. The Worker keeps short headlines/summaries, original article links, source labels, timestamps, and feed-provided image URLs when available.
+The active KORAX news collector reads no-key publisher RSS feeds from بطولات (including selected league and club feeds), كووورة, هسبورت, اليوم السابع (mixed sports; football-only filtering is applied), الإخبارية - كرة القدم, BBC Sport football feeds, and Sky Sports football feeds. The Guardian feed was removed from the active list pending explicit permission for use beyond personal/non-commercial RSS reading. Google News RSS is not used because its feed terms are not a suitable blanket licence for a public app.
 
-RSS refresh and article/image availability depend on each publisher. Check publisher terms, image licensing and commercial reuse permissions before public monetization. Never copy full article bodies.
+The collector stores short feed-provided headlines/summaries, original publisher links, source labels, timestamps, language, and a feed-provided image URL only when present. It never copies full article bodies. RSS availability is not itself a redistribution licence: before public distribution or monetization, verify each publisher's terms and image permissions. If a source's terms do not permit in-app syndication, disable it or obtain written permission.
 
 ## Operational notes
 

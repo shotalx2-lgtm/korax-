@@ -31,3 +31,10 @@ test("accepts a football-specialist RSS feed with an implicit football headline"
 test("accepts publisher-specific league feeds", () => {
   assert.equal(isFootballNewsArticle("خبر من دوري مصر", "", "btolat-egypt"), true);
 });
+
+
+test("allows dedicated football publisher feeds and filters mixed sports feeds", () => {
+  assert.equal(isFootballNewsArticle("قرار جديد بشأن مدرب الفريق", "", "alikhbariya-football"), true);
+  assert.equal(isFootballNewsArticle("خبر عن الأهلي", "", "youm7-sports"), false);
+  assert.equal(isFootballNewsArticle("الأهلي يعلن التعاقد مع مهاجم جديد", "", "youm7-sports"), true);
+});
