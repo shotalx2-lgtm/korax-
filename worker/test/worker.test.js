@@ -74,7 +74,7 @@ test("RSS news aggregates Arabic and international feeds with publisher images",
   globalThis.fetch = async (input) => {
     const url = String(input);
     calls.push(url);
-    const arabic = /btolat|hesport/.test(url) || url.includes("feeds.footballco.com/kooora");
+    const arabic = /btolat|hesport|youm7|alikhbariya/.test(url) || url.includes("feeds.footballco.com/kooora");
     const sourceTitle = arabic ? "خبر جديد عن كرة القدم والدوري" : "Latest football transfer and league news";
     const xml = "<?xml version=\"1.0\"?><rss><channel><item>" +
       "<title>" + sourceTitle + "</title>" +
@@ -91,14 +91,16 @@ test("RSS news aggregates Arabic and international feeds with publisher images",
     const body = await response.json();
     assert.equal(body.source, "publisher-rss");
     assert.equal(body.language, "ar+en");
-    assert.equal(body.feedsTotal, 24);
+    assert.equal(body.feedsTotal, 25);
     assert.ok(calls.includes("https://feeds.footballco.com/kooora/feed/6p5bsxot7te8yick"));
-    assert.equal(body.feedsAvailable, 24, JSON.stringify(body.feedErrors));
-    assert.equal(body.data.length, 24);
+    assert.ok(calls.includes("https://www.youm7.com/rss/SectionRss?SectionID=298"));
+    assert.ok(calls.includes("https://alikhbariya.net/feeds/topics/football.xml"));
+    assert.equal(body.feedsAvailable, 25, JSON.stringify(body.feedErrors));
+    assert.equal(body.data.length, 25);
     assert.ok(body.data.some(item => item.language === "ar"));
     assert.ok(body.data.some(item => item.language === "en"));
     assert.ok(body.data.every(item => item.imageUrl?.startsWith("https://images.example/")));
-    assert.equal(calls.length, 24);
+    assert.equal(calls.length, 25);
     assert.ok(calls.every(url => !url.includes("news.google.com")));
   } finally {
     globalThis.fetch = originalFetch;
@@ -114,6 +116,9 @@ test("mixed RSS publishers only admit association-football stories", () => {
   assert.equal(isFootballNewsArticle("Liverpool basketball team wins the final", "Basketball match report", "hesport"), false);
   assert.equal(isFootballNewsArticle("محمد صلاح يتابع بطولة التنس", "تغطية منافسات التنس", "hesport"), false);
   assert.equal(isFootballNewsArticle("قرار جديد من النادي بشأن مدرب الفريق", "", "kooora"), true);
+  assert.equal(isFootballNewsArticle("قرار جديد بشأن مدرب الفريق", "", "alikhbariya-football"), true);
+  assert.equal(isFootballNewsArticle("خبر عن الأهلي", "", "youm7-sports"), false);
+  assert.equal(isFootballNewsArticle("الأهلي يعلن التعاقد مع مهاجم جديد", "", "youm7-sports"), true);
 });
 
 test("fantasy endpoint is deliberately absent from the no-fantasy KORAX API", async () => {
