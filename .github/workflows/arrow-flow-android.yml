@@ -20,6 +20,7 @@ jobs:
       - name: Export Android APK with Godot 4.3
         uses: docker://barichello/godot-ci:4.3
         with:
+          entrypoint: godot
           args: --headless --path arrow-flow-3d --export-debug "Android" ../build/ARROW-FLOW-3D-debug.apk
 
       - name: Verify APK exists
