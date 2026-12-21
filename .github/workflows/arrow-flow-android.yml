@@ -14,18 +14,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build APK with Godot
-        uses: barichello/godot-ci:4.3
+      - name: Prepare output directory
+        run: mkdir -p build
+
+      - name: Export Android APK with Godot 4.3
+        uses: docker://barichello/godot-ci:4.3
         with:
-          godot_version: 4.3
-          export_debug: true
-          preset: Android
-          project_path: arrow-flow-3d
+          args: --headless --path arrow-flow-3d --export-debug "Android" ../build/ARROW-FLOW-3D-debug.apk
+
+      - name: Verify APK exists
+        run: test -s build/ARROW-FLOW-3D-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ARROW-FLOW-3D-Android
-          path: build/*.apk
+          path: build/ARROW-FLOW-3D-debug.apk
           if-no-files-found: error
           retention-days: 14
